@@ -1,4 +1,3 @@
-const crypto = require("crypto");
 const config = require("../shared/config");
 const { ERROR_CODES } = require("../shared/constants");
 
@@ -17,7 +16,7 @@ function validPayload(value, fields) {
   return value !== null && typeof value === "object" && fields.every((field) => Object.prototype.hasOwnProperty.call(value, field));
 }
 
-function setupSocket(io, roomManager) {
+function setupSocket(io, roomManager, gameManager) {
   const heartbeatTimer = setInterval(() => {
     if (!roomManager.clearTimedOutInputs()) return;
     for (const room of roomManager.rooms.values()) {
@@ -42,6 +41,7 @@ function setupSocket(io, roomManager) {
       }
       try {
         const room = roomManager.createRoom(socket.id);
+        gameManager.initializeRoom(room);
         socket.join(room.code);
         socket.data.hostRoomCode = room.code;
         ack({ roomCode: room.code, hostToken: room.hostToken });
@@ -66,6 +66,7 @@ function setupSocket(io, roomManager) {
       socket.data.hostRoomCode = room.code;
       if (typeof ack === "function") ack({ ok: true });
       io.to(room.code).emit("room:status", roomManager.status(room));
+      gameManager.emitSnapshot(room, socket);
     });
 
     socket.on("player:join", (payload, ack) => {
@@ -93,6 +94,8 @@ function setupSocket(io, roomManager) {
         return;
       }
       const room = roomManager.getRoom(payload.roomCode);
+      const player = room.players[result.slot - 1];
+      gameManager.addPlayer(room, player);
       socket.join(room.code);
       socket.data.playerRoomCode = room.code;
       socket.data.playerSlot = result.slot;
@@ -113,9 +116,10 @@ function setupSocket(io, roomManager) {
       if (!room) return;
       const player = room.players[socket.data.playerSlot - 1];
       if (!player || player.socketId !== socket.id) return;
-      player.ready = payload.ready;
+      const started = gameManager.setReady(room, player, payload.ready);
       roomManager.touch(room);
       io.to(room.code).emit("room:status", roomManager.status(room));
+      if (started || room.game.phase !== "lobby") gameManager.emitSnapshot(room);
     });
 
     socket.on("input:heartbeat", () => {
@@ -177,6 +181,7 @@ function setupSocket(io, roomManager) {
       if (payload.seq <= (player.lastSequence || 0)) return;
       player.lastSequence = payload.seq;
       player.heartbeatAt = Date.now();
+      gameManager.handleAction(room, player, payload.action);
     });
 
     socket.on("host:rematch", () => {
@@ -191,6 +196,7 @@ function setupSocket(io, roomManager) {
       if (hostRoom && hostRoom.hostSocketId === socket.id) {
         roomManager.markHostDisconnected(hostRoom, io);
         io.to(hostRoom.code).emit("room:status", roomManager.status(hostRoom));
+        gameManager.emitSnapshot(hostRoom);
         if (hostRoom.hostDisconnectTimer) clearTimeout(hostRoom.hostDisconnectTimer);
         hostRoom.hostDisconnectTimer = setTimeout(() => {
           roomManager.removeRoom(hostRoom.code);
@@ -207,10 +213,13 @@ function setupSocket(io, roomManager) {
         const player = room.players[socket.data.playerSlot - 1];
         if (player && player.socketId === socket.id) {
           roomManager.markPlayerDisconnected(room, player, () => {
+            const started = gameManager.checkStart(room);
             io.to(room.code).emit("room:status", roomManager.status(room));
+            if (started) gameManager.emitSnapshot(room);
           });
           roomManager.touch(room);
           io.to(room.code).emit("room:status", roomManager.status(room));
+          gameManager.emitSnapshot(room);
         }
       }
     });

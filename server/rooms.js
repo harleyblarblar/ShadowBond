@@ -83,11 +83,14 @@ class RoomManager {
         return {
           slot: slotIndex + 1,
           sessionToken,
+          reclaimed: true,
           replacedSocketId: previousSocketId !== socketId ? previousSocketId : null
         };
       }
       return { error: "INVALID_SESSION" };
     }
+
+    if (room.game && room.game.phase !== "lobby") return { error: "MATCH_IN_PROGRESS" };
 
     const slotIndex = room.players.findIndex((player) => player === null);
     if (slotIndex < 0) return { error: "ROOM_FULL" };
@@ -156,15 +159,31 @@ class RoomManager {
   markPlayerDisconnected(room, player, onExpired) {
     player.connected = false;
     player.heldInputs = { left: false, right: false, crouch: false, block: false };
+    const fighter = room.game && room.game.fighters[player.slot - 1];
+    if (fighter && fighter.alive) fighter.state = "idle";
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    const inMatch = room.game && room.game.phase !== "lobby";
+    const graceMs = inMatch
+      ? config.room.matchDisconnectGraceMs
+      : config.room.lobbyDisconnectGraceMs;
     player.disconnectTimer = setTimeout(() => {
       const currentPlayer = room.players[player.slot - 1];
       if (currentPlayer !== player || player.connected) return;
-      room.players[player.slot - 1] = null;
       player.disconnectTimer = null;
+      if (inMatch) {
+        const fighter = room.game.fighters[player.slot - 1];
+        if (fighter) {
+          fighter.alive = false;
+          fighter.hp = 0;
+          fighter.state = "defeat";
+        }
+      } else {
+        room.players[player.slot - 1] = null;
+        if (room.game) room.game.fighters[player.slot - 1] = null;
+      }
       this.touch(room);
       onExpired();
-    }, config.room.playerDisconnectGraceMs);
+    }, graceMs);
     if (player.disconnectTimer.unref) player.disconnectTimer.unref();
   }
 
@@ -172,6 +191,7 @@ class RoomManager {
     return {
       hostConnected: room.hostConnected,
       maxPlayers: config.room.maxPlayers,
+      phase: room.game ? room.game.phase : "lobby",
       platforms: config.arena.platforms,
       players: room.players
         .filter(Boolean)

@@ -366,3 +366,83 @@ button { cursor: pointer; }
   .qr-card { min-height: 260px; }
   .player-list { flex-wrap: wrap; }
 }
+
+.arena-panel {
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 2.4vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0e121c;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+}
+.arena-panel[hidden] { display: none; }
+.arena-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.arena-header h2 {
+  margin: 4px 0 0;
+  font-size: clamp(16px, 2vw, 24px);
+  letter-spacing: 0.1em;
+}
+.arena-header h2 span { color: #d3d5e4; }
+.phase-label {
+  color: #c9c4ff;
+  font-size: clamp(11px, 1.4vw, 15px);
+  letter-spacing: 0.12em;
+  text-align: right;
+}
+.arena-frame {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid #252b3b;
+  border-radius: 4px;
+  background: #0a0d15;
+  aspect-ratio: 16 / 9;
+}
+#arenaCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.arena-hud {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.fighter-hud {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--fighter-color);
+  border-radius: 4px;
+  background: #141a27;
+  padding: 9px 10px;
+}
+.fighter-hud-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: clamp(10px, 1.2vw, 13px);
+}
+.fighter-hud-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fighter-hud-status { color: var(--muted); font-size: 10px; white-space: nowrap; }
+.fighter-meter {
+  height: 6px;
+  border-radius: 4px;
+  background: #252b3b;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.fighter-meter > span { display: block; height: 100%; background: var(--fighter-color); }
+
+@media (max-width: 620px) {
+  .arena-hud { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

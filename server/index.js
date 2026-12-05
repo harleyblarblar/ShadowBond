@@ -5,6 +5,7 @@ const { Server } = require("socket.io");
 const QRCode = require("qrcode");
 const config = require("../shared/config");
 const RoomManager = require("./rooms");
+const GameManager = require("./gameManager");
 const setupSocket = require("./socket");
 
 function createServer() {
@@ -21,7 +22,9 @@ function createServer() {
     }
   });
   const roomManager = new RoomManager();
-  setupSocket(io, roomManager);
+  const gameManager = new GameManager(io, roomManager);
+  setupSocket(io, roomManager, gameManager);
+  server.on("close", () => gameManager.dispose());
 
   app.disable("x-powered-by");
   app.use(express.json({ limit: "1kb" }));
@@ -32,6 +35,15 @@ function createServer() {
     res.send(`window.SHADOWBOUND_CONFIG=${JSON.stringify({
       controller: config.controller,
       heartbeatTimeoutMs: config.networking.heartbeatTimeoutMs
+    })};`);
+  });
+
+  app.get("/js/game-config.js", (req, res) => {
+    res.type("application/javascript");
+    res.send(`window.SHADOWBOUND_GAME_CONFIG=${JSON.stringify({
+      arena: config.arena,
+      game: config.game,
+      room: { maxPlayers: config.room.maxPlayers }
     })};`);
   });
 
@@ -67,7 +79,7 @@ function createServer() {
     res.status(500).json({ error: "INTERNAL_ERROR" });
   });
 
-  return { app, server, io, roomManager };
+  return { app, server, io, roomManager, gameManager };
 }
 
 function startServer(port = config.server.port) {

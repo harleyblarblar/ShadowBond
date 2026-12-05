@@ -14,9 +14,9 @@ Expected flow:
 1. Open https://shadowbound.web.id on the laptop and press CREATE ROOM.
 2. The desktop shows a room code and a QR code.
 3. Each player scans the QR code and enters a name.
-4. All four phones show their player identity. Players press READY.
-5. Countdown, then a best-of-three match.
-6. The server decides the winner. Both players press READY again (or the host presses REMATCH) to rematch.
+4. All joined phones show their player identity. At least two players must join. All joined players press READY.
+5. Countdown, then a free-for-all match.
+6. The server decides the winner. Players press READY again (or the host presses REMATCH) to rematch.
 
 The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it server-side with the `qrcode` npm package so no CDN is needed. Manual room-code entry must also work.
 
@@ -26,10 +26,11 @@ The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it ser
 
 - Room code: 5 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no look-alike characters). Codes must be unique among active rooms.
 - Maximum four players per room. The first four valid controllers fill slots P1-P4; a fifth receives `ROOM_FULL`.
-- Each player gets a unique session token. When a controller disconnects, its slot and token remain reclaimable for a configurable 10-second grace period. Reconnecting with a valid token during that period reclaims the original slot. After the grace period the slot is freed and the expired token receives `INVALID_SESSION`.
+- Each player gets a unique session token. In the lobby, a disconnected slot remains reclaimable for 10 seconds, then becomes empty. During a match, a disconnected fighter stands still with inputs cleared; after 30 seconds it is KO'd and remains in the match roster. Both grace periods are configurable. Reconnecting with a valid token reclaims the original slot.
 - A second connection using the same token replaces the first (duplicate protection). One phone must never control both fighters.
 - Player name: entered on the controller (max 12 characters, default "Player N" for the assigned slot), remembered in localStorage.
 - Spawn positions are assigned by slot: P1 left ground, P2 upper-left platform, P3 right ground, P4 upper-right platform. Positions and platform dimensions are configured in `shared/config.js`.
+- Players may join only in the lobby. Once countdown begins, no new players may join; returning players may reclaim their existing slots.
 - Abandoned rooms are cleaned up after a configurable idle timeout.
 
 ---
@@ -53,12 +54,12 @@ Server to clients:
 
 | Event | Payload |
 |---|---|
-| `room:status` | `{ hostConnected, maxPlayers, platforms, players: [{slot, name, connected, ready, spawn}], paused }` |
-| `state:snapshot` | `{ tick, phase, timer, round, score, fighters: [{x, y, facing, state, hp, meter}] }` |
+| `room:status` | `{ hostConnected, maxPlayers, phase, platforms, players: [{slot, name, connected, ready, spawn}], paused }` |
+| `state:snapshot` | `{ tick, phase, timer, round, score, paused, fighters: [{slot, x, y, facing, state, hp, meter, alive, grounded, platformId}] }` |
 | `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd` |
 | `error:notice` | `{ code, message }` |
 
-Error codes: `ROOM_NOT_FOUND`, `ROOM_FULL`, `INVALID_SESSION`, `INVALID_PAYLOAD`, `RATE_LIMITED`.
+Error codes: `ROOM_NOT_FOUND`, `ROOM_FULL`, `INVALID_SESSION`, `INVALID_PAYLOAD`, `RATE_LIMITED`, `MATCH_IN_PROGRESS`.
 Clients may include a sequence number for ordering and debugging. The server ignores stale sequence numbers.
 
 ---
@@ -69,8 +70,10 @@ Clients may include a sequence number for ordering and debugging. The server ign
 
 - 2D side view. Logical size 1600 x 900. Ground level and platforms configurable. The renderer scales to any desktop resolution.
 - Four fighters spawn left ground, upper-left platform, right ground, and upper-right platform in P1-P4 order.
-- Fighters stay inside arena bounds and cannot overlap beyond a small configurable amount.
-- Facing direction always points toward the opponent.
+- Arena has a ground floor, two configured upper platforms, and solid side walls. Fighters cannot leave the arena.
+- Platforms are one-way: fighters can jump through them from below, land on top, and drop through by holding down for about 250 ms. Platform geometry and drop-through timing live in `shared/config.js`.
+- Fighters softly push apart but do not block one another. Push behavior is configurable.
+- Fighters face the nearest living enemy.
 - One movement speed (walk). There is no run state.
 - Fighter states: idle, walking, jumping, crouching, attacking, blocking, hit, victory, defeat.
 
@@ -107,14 +110,15 @@ Clients may include a sequence number for ordering and debugging. The server ign
 
 ### Rounds and matches
 
-- Round ends on KO, or on time-out. On time-out, the player with more health wins the round. Equal health is a draw.
-- A draw awards no point to either player.
-- First to 2 round wins takes the match. If 5 rounds are played with no match winner, play one sudden-death round: the first hit wins.
+- Free-for-all: the last fighter standing wins the round. On time-out, the player with the highest health wins. A tie among the top-health players is a draw and awards no point.
+- First to 2 round wins takes the match. A match can have at most 5 rounds. If nobody has 2 wins after 5 rounds, play sudden death among the players tied for most wins; the first hit wins.
+- An attack can hit several enemies, but each enemy can be hit at most once per attack use.
+- Match countdown begins when all joined, connected players (minimum 2) are READY. No new players can join after countdown begins; existing players may reclaim their slots.
 - Phases: lobby, countdown, fighting, round end, match end.
 
 ### Rematch
 
-After the match end screen, both players press READY on their phones, or the host presses REMATCH on the desktop. The match then restarts with scores reset.
+After the match end screen, players press READY on their phones, or the host presses REMATCH on the desktop. The match then restarts with scores reset.
 
 ---
 
@@ -162,7 +166,7 @@ Main menu (all buttons must work):
 - HOW TO PLAY explains the controller and the rules.
 - SETTINGS contains exactly: screen shake on/off, hitbox debug on/off, ping display on/off, and sound effects volume (using simple synthesized WebAudio sounds, no audio files required). Settings persist in localStorage.
 
-HUD: both health bars, player names, special meters, round score, match timer, connection indicators, room code (in lobby).
+HUD: four health bars and meters in four player colors, player names, round score, match timer, connection indicators, room code (in lobby).
 Effects (restrained): attack flashes, hit effects, screen shake, damage numbers, victory transition.
 
 ---
@@ -234,8 +238,8 @@ Full controller UI, name entry, touch controls, input events, heartbeat, reconne
 Acceptance: four controllers send validated inputs to one room. A stuck input clears after heartbeat loss. A reconnecting phone reclaims its slot during the grace period. Bot test extended and passing.
 
 **Milestone 3: Arena, simulation, and rendering**
-60 tps movement simulation, snapshots, canvas arena, two fighters, animation states, HUD, interpolation, host disconnect pause and resume.
-Acceptance: four controllers move their fighters, all four appear on the desktop, and the upper fighters stand on platforms. Host disconnect pauses and resumes correctly. Bot test extended and passing.
+60 tps movement simulation, lobby READY/countdown, snapshots, canvas arena, four fighters, one-way platforms, nearest-enemy facing, HUD, interpolation, host disconnect pause and resume.
+Acceptance: four controllers move their fighters, all four appear on the desktop, upper fighters land and drop through platforms, facing tracks the nearest living enemy, and host disconnect pauses/resumes. Bot test extended and passing.
 
 **Milestone 4: Combat and match flow**
 Hitboxes, hurtboxes, attacks, blocking, damage, cooldowns, meter, knockback, rounds, draws, sudden death, ready and rematch flow.

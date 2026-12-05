@@ -66,7 +66,44 @@ Status: Room and spawn assignment implemented and verified
 
 ### Known Issues
 - The arena renderer and movement simulation are not implemented yet, so the configured platforms/spawn points are not yet visible as fighters on the desktop.
-- Four-player target selection and scoring details remain to be resolved before implementing combat.
+- Combat and round resolution remain for Milestone 4.
 
 ### Next
 Milestone 3 must render and simulate all four fighters and platforms.
+
+## Milestone 3 - Arena, simulation, and rendering
+
+Status: Implemented; automated checks passed, full live-client arena verification remains unverified
+
+### Done
+- Free-for-all rules documented: nearest-enemy facing, multi-enemy attacks, timed-out health ties, and match limits.
+- Configured 60-tick server movement, jump physics, arena bounds, ground, platforms, and fighter colors.
+- Added lobby readiness countdown and snapshots.
+- Added one-way platform landing and configurable hold-to-drop-through.
+- Added solid side bounds and soft fighter separation.
+- Added host disconnect pause and authenticated resume.
+- Added canvas arena, four procedural fighters, four health/meter HUDs, phase/timer display, and snapshot interpolation.
+- Extended independent bot test for four-player movement, platform landing/drop-through, nearest-enemy facing, match join lock, disconnect KO, and host pause/resume.
+- Prevented paused rooms from broadcasting an unchanged snapshot on every simulation interval.
+
+### Verification
+- `npm test`: passed (`Multiplayer bot assertions passed`).
+- `node --check` on the changed server, renderer, host, and test JavaScript: passed.
+- `git diff --check`: passed; editor problem scan reported no errors in changed JavaScript.
+- HTTP smoke checks for the host, controller, and dynamic config routes returned 200.
+- Browser check: created a host room and verified the room code, QR, and four waiting slots.
+- The attempted multi-controller browser check was not valid: same-origin tabs share localStorage, so they replaced/reclaimed the same session token. No independent physical controllers were available.
+
+### Manual device checklist
+- Laptop host creates a room and shows four open slots: performed.
+- Four independent controllers move their fighters and all four render on the desktop: unverified.
+- Upper-platform landing/drop-through and facing visually in the browser: unverified; server behavior is covered by automated bot assertions.
+- Host pause/resume in a live browser match: unverified manually; covered by automated bot assertions.
+- Four Android phones, different networks, touch/landscape/wake lock, and phone reconnection: not performed.
+
+### Known Issues
+- Combat, attack hit detection, round resolution, sudden death, and rematch remain for Milestone 4.
+- Full live-client rendering and physical phone/cross-network behavior remain unverified.
+
+### Next
+Stop for approval before Milestone 4.

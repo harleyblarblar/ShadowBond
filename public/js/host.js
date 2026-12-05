@@ -2,10 +2,13 @@ const socket = io();
 const createButton = document.querySelector("#createRoom");
 const lobbyEmpty = document.querySelector("#lobbyEmpty");
 const lobbyRoom = document.querySelector("#lobbyRoom");
+const arenaPanel = document.querySelector("#arenaPanel");
 const roomCode = document.querySelector("#roomCode");
 const roomQr = document.querySelector("#roomQr");
 const playerList = document.querySelector("#playerList");
 const hostError = document.querySelector("#hostError");
+const arenaRoomCode = document.querySelector("#arenaRoomCode");
+const arenaRenderer = window.shadowBoundArena;
 
 const hostSessionKey = "shadowbound-host";
 
@@ -25,6 +28,7 @@ function showRoom(code) {
   lobbyEmpty.hidden = true;
   lobbyRoom.hidden = false;
   roomCode.textContent = code;
+  arenaRoomCode.textContent = code;
   roomQr.src = `/room/${encodeURIComponent(code)}/qr.png?cache=${Date.now()}`;
   document.title = `ShadowBound - Room ${code}`;
 }
@@ -47,6 +51,7 @@ createButton.addEventListener("click", () => {
 });
 
 socket.on("room:status", (status) => {
+  arenaRenderer.setPlayers(status.players);
   playerList.replaceChildren();
   for (let slot = 1; slot <= status.maxPlayers; slot += 1) {
     const player = status.players.find((item) => item.slot === slot);
@@ -62,6 +67,19 @@ socket.on("room:status", (status) => {
       : "Open slot";
     chip.append(label, name, state);
     playerList.appendChild(chip);
+  }
+
+  if (status.phase !== "lobby") {
+    lobbyRoom.hidden = true;
+    arenaPanel.hidden = false;
+  }
+});
+
+socket.on("state:snapshot", (snapshot) => {
+  arenaRenderer.setSnapshot(snapshot);
+  if (snapshot.phase !== "lobby") {
+    lobbyRoom.hidden = true;
+    arenaPanel.hidden = false;
   }
 });
 

@@ -31,9 +31,25 @@
         <img id="roomQr"/>
       </div>
     </section>
+
+    <section id="arenaPanel" class="arena-panel" hidden>
+      <header class="arena-header">
+        <div>
+          <p class="eyebrow">LIVE MATCH</p>
+          <h2>ROOM <span id="arenaRoomCode"></span></h2>
+        </div>
+        <strong id="phaseLabel" class="phase-label">LOBBY</strong>
+      </header>
+      <div class="arena-frame">
+        <canvas id="arenaCanvas" width="1600" height="900" aria-label="ShadowBound four-player arena"></canvas>
+      </div>
+      <div id="arenaHud" class="arena-hud"></div>
+    </section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/game-config.js"></script>
+  <script src="/js/arena.js"></script>
   <script src="/js/host.js"></script>
 </body>
 </html>

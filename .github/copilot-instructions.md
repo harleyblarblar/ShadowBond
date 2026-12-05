@@ -12,8 +12,8 @@ If no project exists, initialize it from scratch. If one exists, inspect it firs
 
 ## Project
 
-SHADOWBOUND is a browser-based, real-time, 4-player fighting game.
-A laptop displays the fight. Two smartphones are the controllers. Everything runs through a public server.
+SHADOWBOUND is a browser-based, real-time, four-player free-for-all fighting game.
+A laptop displays the fight. Up to four smartphones are the controllers. Everything runs through a public server.
 Domain: https://shadowbound.web.id
 
 ## Stack
@@ -30,8 +30,13 @@ Inspect the project before installing dependencies. Keep dependencies minimal.
 - Held inputs (move, crouch, block) are sent as state. Jump, attacks, and special are sent as discrete events.
 - Each controller sends a heartbeat every 250 ms. If the server hears nothing from a controller for 500 ms, it clears that player's held inputs so movement or blocking can never get stuck.
 - Players are identified by a session token stored in the phone's localStorage, never by socket ID alone. The token lets a disconnected phone reclaim its slot.
+- A new player may join only in the lobby. Disconnected slots are reclaimable for 10 s in the lobby and 30 s during a match (configurable). A timed-out lobby slot becomes empty; a timed-out in-match fighter is KO'd.
+- Match countdown starts when all joined, connected players (minimum two) are READY.
+- Four-player free-for-all rules: last fighter standing wins; at timeout, top health wins or tied top health draws. First to 2 round wins, maximum 5 rounds, then sudden death among players tied for most wins.
+- Fighters face the nearest living enemy. Each attack may hit several enemies, each at most once. Fighters softly push apart without blocking; they stay within solid side walls. One-way platforms allow jumping through, landing on top, and dropping through after holding down for the configured duration.
+- Arena dimensions, platforms, spawn points, fighter dimensions, and gameplay timing/physics belong in `shared/config.js`.
 - The desktop is the room host. If it disconnects, pause the match, keep the state, notify the players, and allow it to reconnect. The timeout is 60 s (configurable). After that, end the match gracefully.
-- Every gameplay number lives in `shared/config.js`. Never scatter damage, timing, or speed values in other files.
+- Every gameplay number, arena position, and arena size lives in `shared/config.js`. Never scatter damage, timing, speed, or physics values in other files.
 - Production must never depend on localhost. Use environment variables (`PORT`, `PUBLIC_BASE_URL`, `ALLOWED_ORIGINS`).
 
 ## Security rules
