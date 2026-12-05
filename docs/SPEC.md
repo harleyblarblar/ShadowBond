@@ -144,7 +144,7 @@ The controller is full-viewport landscape (`100dvh`) with safe-area insets and n
 - Controller stays responsive under latency: show pressed state locally and do not wait for the server to update the button.
 - The joystick sends `input:state` and `input:action` using the protocol in section 3.
 - Joystick radius, dead zone, and hysteresis are configurable in `shared/config.js`.
-- Provide a web app manifest with `display: fullscreen` and a Fullscreen API button where supported.
+- Provide a web app manifest with `display: fullscreen`. Automatically attempt browser fullscreen at startup and when the page becomes visible, with a single user-gesture retry when browser policy requires it. Browsers may deny unaided fullscreen outside an installed PWA; document this limitation rather than relying on a visible fullscreen button.
 
 ---
 

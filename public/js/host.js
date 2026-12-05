@@ -66,3 +66,16 @@ socket.on("room:status", (status) => {
 });
 
 socket.on("connect", restoreHost);
+
+async function requestAutomaticFullscreen() {
+  if (!document.fullscreenEnabled || document.fullscreenElement) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+  } catch {
+    // Browser security policy may require a user gesture.
+  }
+}
+
+requestAutomaticFullscreen();
+document.addEventListener("pointerdown", requestAutomaticFullscreen, { once: true });
+document.addEventListener("keydown", requestAutomaticFullscreen, { once: true });

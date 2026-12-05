@@ -35,7 +35,7 @@ Status: Complete - automated Milestone 2 checks passed
 - Circular Light, Heavy, Special, and Block controls
 - Lobby READY overlay
 - Small controller identity, connection, health, and meter top bar
-- Fullscreen API button and web app manifest
+- Automatic Fullscreen API startup attempts and web app manifest
 - Wake Lock and page visibility/focus input clearing
 - Server validation for held inputs and discrete actions
 - 500 ms heartbeat timeout clearing held inputs

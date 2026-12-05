@@ -12,7 +12,6 @@ const meterText = document.querySelector("#meterText");
 const lobbyPlayerName = document.querySelector("#lobbyPlayerName");
 const lobbyOverlay = document.querySelector("#lobbyOverlay");
 const readyButton = document.querySelector("#readyButton");
-const fullscreenButton = document.querySelector("#fullscreenButton");
 const leftZone = document.querySelector("#leftZone");
 const joystick = document.querySelector("#joystick");
 const joystickKnob = document.querySelector("#joystickKnob");
@@ -272,17 +271,21 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && joinedSlot) requestWakeLock();
 });
 
-if (document.fullscreenEnabled) {
-  fullscreenButton.hidden = false;
-  fullscreenButton.addEventListener("click", async () => {
-    try {
-      await document.documentElement.requestFullscreen();
-      fullscreenButton.hidden = true;
-    } catch {
-      fullscreenButton.hidden = false;
-    }
-  });
+async function requestAutomaticFullscreen() {
+  if (!document.fullscreenEnabled || document.fullscreenElement) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+  } catch {
+    // Browsers may require a user gesture outside installed/PWA fullscreen mode.
+  }
 }
+
+requestAutomaticFullscreen();
+document.addEventListener("pointerdown", requestAutomaticFullscreen, { once: true });
+document.addEventListener("keydown", requestAutomaticFullscreen, { once: true });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) requestAutomaticFullscreen();
+});
 
 setInterval(() => {
   if (socket.connected) socket.emit("input:heartbeat");
