@@ -144,6 +144,52 @@ function setupSocket(io, roomManager, gameManager) {
       io.to(room.code).emit("room:status", roomManager.status(room));
     });
 
+    socket.on("lobby:emote", (payload, ack) => {
+      if (!validPayload(payload || {}, ["emote"])
+        || !["victory", "light", "heavy", "special"].includes(payload.emote)) {
+        const error = {
+          code: ERROR_CODES.INVALID_PAYLOAD,
+          message: "emote must be victory, light, heavy, or special"
+        };
+        if (typeof ack === "function") ack({ error });
+        socket.emit("error:notice", error);
+        return;
+      }
+
+      const room = socket.data.playerRoomCode
+        ? roomManager.getRoom(socket.data.playerRoomCode)
+        : null;
+      const player = room && socket.data.playerSlot
+        ? room.players[socket.data.playerSlot - 1]
+        : null;
+      if (!room || !player || player.socketId !== socket.id) {
+        if (typeof ack === "function") {
+          ack({ error: { code: ERROR_CODES.INVALID_SESSION, message: "Invalid player session" } });
+        }
+        return;
+      }
+      if (!room.game || room.game.phase !== "lobby") {
+        if (typeof ack === "function") ack({ ignored: true });
+        return;
+      }
+
+      const now = Date.now();
+      if (now - (player.lastLobbyEmoteAt || 0) < config.lobby.emoteRateLimitMs) {
+        const error = {
+          code: ERROR_CODES.RATE_LIMITED,
+          message: "Lobby emotes are limited to one per second"
+        };
+        if (typeof ack === "function") ack({ error });
+        socket.emit("error:notice", error);
+        return;
+      }
+
+      player.lastLobbyEmoteAt = now;
+      const emote = { slot: player.slot, emote: payload.emote };
+      io.to(room.code).emit("lobby:emote", emote);
+      if (typeof ack === "function") ack({ ok: true });
+    });
+
     socket.on("input:heartbeat", () => {
       const room = roomManager.findRoomBySocket(socket.id);
       if (room) {

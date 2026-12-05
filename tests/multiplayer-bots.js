@@ -3,6 +3,7 @@ const { io: createClient } = require("socket.io-client");
 const { createServer } = require("../server");
 const config = require("../shared/config");
 const { HERO_IDS } = require("../shared/constants");
+const { createFighter, stepRoom } = require("../server/simulation");
 
 function waitForSnapshot(socket, predicate, timeoutMs = 3000) {
   return new Promise((resolve, reject) => {
@@ -103,6 +104,16 @@ async function main() {
     assert.ok(created.roomCode, "host:create must return a room code");
     assert.match(created.roomCode, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/, "room code format");
     assert.ok(created.hostToken, "host:create must return a host token");
+    const clampedSpawn = createFighter({
+      slot: 1,
+      heroId: HERO_IDS[0],
+      spawn: { x: 0, y: config.arena.groundY, platformId: null }
+    });
+    assert.equal(
+      clampedSpawn.x,
+      config.game.standingHurtbox.width / 2,
+      "spawn positions must include the fighter's half-width wall inset"
+    );
 
     const emptyRoomStart = await emitAck(host, "host:start");
     assert.equal(emptyRoomStart.error.code, "NOT_READY", "the host cannot start with fewer than two players");
@@ -179,6 +190,16 @@ async function main() {
     const notReadyStart = await emitAck(host, "host:start");
     assert.equal(notReadyStart.error.code, "NOT_READY", "the host cannot start until every player is ready");
     assert.equal(roomManager.getRoom(created.roomCode).game.phase, "lobby");
+
+    const invalidEmote = await emitAck(player1, "lobby:emote", { emote: "taunt" });
+    assert.equal(invalidEmote.error.code, "INVALID_PAYLOAD", "unknown lobby emotes must be rejected");
+
+    const lobbyEmoteEvent = new Promise((resolve) => host.once("lobby:emote", resolve));
+    const acceptedEmote = await emitAck(player1, "lobby:emote", { emote: "victory" });
+    assert.equal(acceptedEmote.ok, true);
+    assert.deepEqual(await lobbyEmoteEvent, { slot: 1, emote: "victory" });
+    const limitedEmote = await emitAck(player1, "lobby:emote", { emote: "light" });
+    assert.equal(limitedEmote.error.code, "RATE_LIMITED", "lobby emotes must be limited per player");
 
     const resumed = await emitAck(host, "host:resume", {
       roomCode: created.roomCode,
@@ -358,9 +379,21 @@ async function main() {
     );
     const startResult = await emitAck(host, "host:start");
     assert.equal(startResult.ok, true, "the host may start once all joined players are ready");
+    const emotesDuringMatch = [];
+    const countMatchEmotes = (emote) => emotesDuringMatch.push(emote);
+    host.on("lobby:emote", countMatchEmotes);
+    const ignoredMatchEmote = await emitAck(reconnectPlayer1, "lobby:emote", { emote: "victory" });
+    assert.equal(ignoredMatchEmote.ignored, true, "lobby emotes must be ignored outside the lobby");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    host.off("lobby:emote", countMatchEmotes);
+    assert.deepEqual(emotesDuringMatch, [], "out-of-lobby emotes must not be rebroadcast");
     const fightingSnapshot = await waitForSnapshot(
       host,
       (snapshot) => snapshot.phase === "fighting"
+    );
+    assert.ok(
+      fightingSnapshot.fighters.every((fighter) => Number.isFinite(fighter.p) && fighter.p >= 0 && fighter.p <= 1),
+      "snapshots must expose normalized hero animation progress"
     );
     assert.deepEqual(
       fightingSnapshot.fighters.map((fighter) => fighter.facing),
@@ -373,6 +406,22 @@ async function main() {
       HERO_IDS[2],
       HERO_IDS[4]
     ]);
+
+    const roomForWallTest = roomManager.getRoom(created.roomCode);
+    const wallTestFighter = roomForWallTest.game.fighters[0];
+    const wallTestPlayer = roomForWallTest.players[0];
+    const originalX = wallTestFighter.x;
+    const wasConnected = wallTestPlayer.connected;
+    wallTestPlayer.connected = false;
+    wallTestFighter.x = 0;
+    stepRoom(roomForWallTest, 1 / config.game.tickRate);
+    assert.equal(
+      wallTestFighter.x,
+      config.game.standingHurtbox.width / 2,
+      "fighters must remain fully inside the left wall even while disconnected"
+    );
+    wallTestFighter.x = originalX;
+    wallTestPlayer.connected = wasConnected;
 
     emitHeld(reconnectPlayer1, 200, { right: true });
     emitHeld(player2, 1, { left: true });
@@ -414,8 +463,6 @@ async function main() {
     assert.equal(droppedSnapshot.fighters[0].grounded, false);
 
     emitHeld(fifth, 3, { right: true });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const disconnectedX = roomManager.getRoom(created.roomCode).game.fighters[3].x;
     const disconnectedStatus = new Promise((resolve) => {
       const onStatus = (nextStatus) => {
         const player = nextStatus.players.find((item) => item.slot === 4);
@@ -433,6 +480,7 @@ async function main() {
       crouch: false,
       block: false
     });
+    const disconnectedX = roomManager.getRoom(created.roomCode).game.fighters[3].x;
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(roomManager.getRoom(created.roomCode).game.fighters[3].x, disconnectedX);
     const disconnectedKo = await waitForSnapshot(host, (snapshot) =>

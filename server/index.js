@@ -4,7 +4,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const QRCode = require("qrcode");
 const config = require("../shared/config");
-const { HERO_IDS } = require("../shared/constants");
+const { HERO_IDS, HERO_INFO } = require("../shared/constants");
 const RoomManager = require("./rooms");
 const GameManager = require("./gameManager");
 const setupSocket = require("./socket");
@@ -36,7 +36,10 @@ function createServer() {
     res.send(`window.SHADOWBOUND_CONFIG=${JSON.stringify({
       controller: config.controller,
       heartbeatTimeoutMs: config.networking.heartbeatTimeoutMs,
-      heroIds: HERO_IDS
+      heroIds: HERO_IDS,
+      heroInfo: HERO_INFO,
+      fighterColors: config.arena.fighterColors,
+      lobby: config.lobby
     })};`);
   });
 
@@ -45,7 +48,9 @@ function createServer() {
     res.send(`window.SHADOWBOUND_GAME_CONFIG=${JSON.stringify({
       arena: config.arena,
       game: config.game,
-      room: { maxPlayers: config.room.maxPlayers }
+      room: { maxPlayers: config.room.maxPlayers },
+      lobby: config.lobby,
+      heroInfo: HERO_INFO
     })};`);
   });
 

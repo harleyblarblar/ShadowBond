@@ -96,6 +96,9 @@ class RoomManager {
     const slotIndex = room.players.findIndex((player) => player === null);
     if (slotIndex < 0) return { error: "ROOM_FULL" };
 
+    const spawn = { ...config.arena.playerSpawns[slotIndex] };
+    const halfWidth = config.game.standingHurtbox.width / 2;
+    spawn.x = Math.min(config.arena.width - halfWidth, Math.max(halfWidth, spawn.x));
     const token = crypto.randomBytes(24).toString("base64url");
     room.players[slotIndex] = {
       slot: slotIndex + 1,
@@ -105,10 +108,11 @@ class RoomManager {
       socketId,
       connected: true,
       ready: false,
+      lastLobbyEmoteAt: 0,
       heartbeatAt: Date.now(),
       heldInputs: { left: false, right: false, crouch: false, block: false },
       lastSequence: 0,
-      spawn: { ...config.arena.playerSpawns[slotIndex] },
+      spawn,
       disconnectTimer: null
     };
     this.touch(room);

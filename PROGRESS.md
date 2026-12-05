@@ -114,3 +114,36 @@ Status: Implemented; automated checks passed, full four-player live-client verif
 
 ### Next
 Stop for approval before Milestone 4.
+
+## Lobby heroes and waiting experience (pre-Milestone 4)
+
+Status: Implemented; automated checks passed, manual device checks remain unverified
+
+### Done
+- Added canonical hero names and taglines for Warden, Veil, Ember, Thorn, and Grim in `shared/constants.js`; hero selection remains cosmetic.
+- Added the controller lobby hero card, local-only practice poses, ready control, and other-player hero/status roster. Lobby practice does not send gameplay input events.
+- Added validated, lobby-only desktop emotes with a per-player one-second rate limit and hero animation progress in snapshots.
+- Added the desktop four-slot hero roster, READY pose, lobby emote playback, waiting/countdown copy, and reduced-motion-aware background particles.
+- Clamped spawn positions and fighter movement by half the standing hurtbox width so fighters remain inside the arena walls.
+- Updated the specification and extended bot assertions for invalid heroes/emotes, hero propagation, emote limiting/phase behavior, snapshots, and wall bounds.
+- Tightened the short-landscape controller layout so the hero card and other-player roster fit without page scrolling.
+
+### Verification
+- `npm test`: passed three consecutive runs after synchronizing the disconnect position assertion. An earlier run timed out waiting for a snapshot; the retry passed.
+- `node --check` on changed server, client, and test JavaScript: passed.
+- `git diff --check`: passed.
+- Browser checks: joined two independent browser controllers with different heroes; verified the lobby roster/status and desktop hero slots, and observed the host waiting/countdown status. Confirmed lobby practice controls emit no `input:state` or `input:action` events, and the lobby-emote event reaches the desktop.
+- Responsive browser checks: at 812×375 and 720×320 landscape viewports, the controller hero card and other-player roster fit within the viewport with no document overflow.
+- The desktop lobby hero roster and hero artwork were visually inspected. The desktop lobby emote pose itself was not visually confirmed.
+
+### Manual tests still unverified
+- Physical Android/iOS phone touch behavior, rotation, safe-area handling, wake lock, and reconnect behavior.
+- Desktop lobby emote pose visualization and reduced-motion behavior on a physical device.
+- Four independent physical controllers, cross-network play, and a complete four-player live match.
+
+### Known Issues
+- Combat, attack hit detection, round resolution, sudden death, and rematch remain for Milestone 4.
+- The browser's automatic Fullscreen API attempt still produces the expected browser warning because fullscreen requires a user gesture; browser fullscreen cannot be forced like F11.
+
+### Next
+Stop for approval before Milestone 4.

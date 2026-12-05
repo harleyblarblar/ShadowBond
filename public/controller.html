@@ -54,10 +54,18 @@
     </section>
 
     <div id="lobbyOverlay" class="lobby-overlay" role="dialog" aria-label="Match lobby">
-      <div>
-        <span id="lobbyPlayerName"></span>
+      <section class="lobby-preview" aria-label="Lobby hero and practice">
+        <button id="heroCard" class="lobby-hero-card" type="button" aria-label="Play a lobby hero emote">
+          <canvas id="lobbyHeroCanvas" width="220" height="250" aria-hidden="true"></canvas>
+          <span id="lobbyPlayerName" class="lobby-player-name"></span>
+          <span id="lobbyHeroName" class="lobby-hero-name"></span>
+          <span id="lobbyHeroTagline" class="lobby-hero-tagline"></span>
+          <span id="lobbyEmoteHint" class="lobby-emote-hint">TAP · VICTORY</span>
+        </button>
         <button id="readyButton" class="ready-button" type="button">READY</button>
-      </div>
+        <div id="lobbyFeedback" class="lobby-feedback" role="status" aria-live="polite"></div>
+        <aside id="lobbyRoster" class="lobby-roster" aria-label="Other players"></aside>
+      </section>
     </div>
   </main>
 

@@ -3,7 +3,7 @@ const { PHASES } = require("../shared/constants");
 
 function createFighter(player) {
   const spawn = player.spawn;
-  return {
+  const fighter = {
     slot: player.slot,
     heroId: player.heroId,
     x: spawn.x,
@@ -21,6 +21,8 @@ function createFighter(player) {
     dropThroughElapsedMs: 0,
     dropThroughPlatformId: null
   };
+  clampFighter(fighter);
+  return fighter;
 }
 
 function createGameState() {
@@ -43,7 +45,8 @@ function activeHurtbox(fighter) {
 
 function clampFighter(fighter) {
   const halfWidth = config.game.standingHurtbox.width / 2;
-  fighter.x = Math.min(config.arena.width - halfWidth, Math.max(halfWidth, fighter.x));
+  const rightLimit = Math.max(halfWidth, config.arena.width - halfWidth);
+  fighter.x = Math.min(rightLimit, Math.max(halfWidth, fighter.x));
 }
 
 function horizontalOverlap(a, b) {
@@ -206,7 +209,9 @@ function stepRoom(room, dt) {
   for (let i = 0; i < game.fighters.length; i += 1) {
     const player = room.players[i];
     const fighter = game.fighters[i];
-    if (player && fighter) moveFighter(room, player, fighter, dt);
+    if (!fighter) continue;
+    if (player) moveFighter(room, player, fighter, dt);
+    clampFighter(fighter);
   }
   applySoftPush(game.fighters, room.players);
   updateFacing(game.fighters);
@@ -228,6 +233,9 @@ function createSnapshot(room) {
       y: fighter.y,
       facing: fighter.facing,
       state: fighter.state,
+      p: Number.isFinite(fighter.attackProgress)
+        ? Math.max(0, Math.min(1, fighter.attackProgress))
+        : 0,
       attackType: fighter.attackType,
       attackProgress: fighter.attackProgress,
       hp: fighter.hp,

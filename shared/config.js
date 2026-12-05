@@ -33,6 +33,12 @@ const config = {
     groundHeight: 120,
     fighterColors: ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"]
   },
+  lobby: {
+    emoteRateLimitMs: 1000,
+    emoteDurationMs: 900,
+    readyVictoryDurationMs: 800,
+    backgroundParticleCount: 18
+  },
   game: {
     tickRate: 60,
     snapshotRate: 20,
@@ -63,7 +69,8 @@ const config = {
   controller: {
     joystickRadius: 72,
     joystickDeadZone: 0.25,
-    joystickHysteresis: 0.05
+    joystickHysteresis: 0.05,
+    practiceActionDurationMs: 700
   }
 };
 

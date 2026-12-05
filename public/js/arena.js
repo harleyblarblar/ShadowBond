@@ -25,6 +25,135 @@
     return heroStates[fighter.state] || "idle";
   }
 
+  class LobbyRosterRenderer {
+    constructor(canvas, slotsElement) {
+      this.canvas = canvas;
+      this.context = canvas.getContext("2d");
+      this.slotsElement = slotsElement;
+      this.players = new Map();
+      this.readyUntil = new Map();
+      this.emotes = new Map();
+      this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.cards = [];
+      this.buildSlots();
+      this.render = this.render.bind(this);
+      requestAnimationFrame(this.render);
+    }
+
+    buildSlots() {
+      this.slotsElement.replaceChildren();
+      for (let slot = 1; slot <= config.room.maxPlayers; slot += 1) {
+        const card = document.createElement("article");
+        card.className = "lobby-hero-slot";
+        card.style.setProperty("--fighter-color", colors[slot - 1]);
+        const canvas = document.createElement("canvas");
+        canvas.width = 220;
+        canvas.height = 250;
+        canvas.setAttribute("aria-hidden", "true");
+        const name = document.createElement("strong");
+        name.className = "lobby-hero-slot-name";
+        const badge = document.createElement("span");
+        badge.className = "lobby-ready-badge";
+        card.append(canvas, name, badge);
+        this.slotsElement.append(card);
+        this.cards.push({ slot, card, context: canvas.getContext("2d"), name, badge });
+      }
+    }
+
+    setPlayers(players) {
+      const previous = this.players;
+      this.players = new Map(players.map((player) => [player.slot, player]));
+      const now = performance.now();
+      for (const player of players) {
+        const oldPlayer = previous.get(player.slot);
+        if (player.ready && oldPlayer && !oldPlayer.ready) {
+          this.readyUntil.set(player.slot, now + config.lobby.readyVictoryDurationMs);
+        }
+      }
+
+      for (const item of this.cards) {
+        const player = this.players.get(item.slot);
+        item.name.textContent = `P${item.slot} · ${player ? player.name : "Waiting"}`;
+        item.badge.textContent = !player
+          ? "OPEN"
+          : !player.connected
+            ? "OFFLINE"
+            : player.ready
+              ? "READY"
+              : "WAITING";
+        item.badge.classList.toggle("is-ready", Boolean(player && player.ready));
+        item.card.classList.toggle("is-empty", !player);
+      }
+    }
+
+    playEmote(slot, emote) {
+      if (!["victory", "light", "heavy", "special"].includes(emote)) return;
+      this.emotes.set(slot, {
+        state: emote,
+        until: performance.now() + config.lobby.emoteDurationMs
+      });
+    }
+
+    drawParticles(now) {
+      if (this.reducedMotion.matches || document.hidden) return;
+      const context = this.context;
+      const width = this.canvas.width;
+      const height = this.canvas.height;
+      const count = config.lobby.backgroundParticleCount;
+      for (let index = 0; index < count; index += 1) {
+        const travel = (now * (0.008 + (index % 4) * 0.002) + index * 137) % (width + 40);
+        const x = travel - 20;
+        const y = (index * 67 + Math.sin(now / 1700 + index) * 12) % height;
+        context.globalAlpha = 0.18 + (index % 3) * 0.04;
+        context.fillStyle = index % 3 === 0 ? "#ff9a3c" : "#b9aaff";
+        context.beginPath();
+        context.arc(x, y, 1 + index % 2, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.globalAlpha = 1;
+    }
+
+    render(now) {
+      if (!document.hidden) {
+        this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.drawParticles(now);
+        for (const item of this.cards) {
+          const player = this.players.get(item.slot);
+          const emote = this.emotes.get(item.slot);
+          const readyUntil = this.readyUntil.get(item.slot) || 0;
+          let state = "idle";
+          let p = 0;
+          if (emote && now < emote.until) {
+            state = emote.state;
+            p = 1 - (emote.until - now) / config.lobby.emoteDurationMs;
+          } else if (readyUntil > now) {
+            state = "victory";
+            p = 1 - (readyUntil - now) / config.lobby.readyVictoryDurationMs;
+          } else {
+            this.emotes.delete(item.slot);
+          }
+
+          const context = item.context;
+          context.clearRect(0, 0, 220, 250);
+          context.save();
+          context.globalAlpha = player && !player.connected ? 0.45 : player ? 1 : 0.3;
+          const heroId = player?.heroId || Object.keys(config.heroInfo || {})[item.slot - 1] || "warden";
+          Heroes.draw(context, heroId, {
+            x: 110,
+            y: 242,
+            facing: item.slot <= 2 ? 1 : -1,
+            state,
+            t: this.reducedMotion.matches ? 0 : now / 1000,
+            p: this.reducedMotion.matches ? 0 : Math.max(0, Math.min(1, p)),
+            ring: colors[item.slot - 1]
+          });
+          context.restore();
+        }
+      }
+      requestAnimationFrame(this.render);
+    }
+  }
+
   class ArenaRenderer {
     constructor(canvas, hudElement, phaseElement) {
       this.canvas = canvas;
@@ -191,8 +320,10 @@
         facing: fighter.facing,
         state: heroState(fighter),
         t: now / 1000,
-        p: Number.isFinite(fighter.attackProgress)
-          ? Math.max(0, Math.min(1, fighter.attackProgress))
+        p: Number.isFinite(fighter.p)
+          ? Math.max(0, Math.min(1, fighter.p))
+          : Number.isFinite(fighter.attackProgress)
+            ? Math.max(0, Math.min(1, fighter.attackProgress))
           : 0,
         ring: colors[fighter.slot - 1]
       });
@@ -218,4 +349,8 @@
     document.querySelector("#phaseLabel")
   );
   window.shadowBoundArena = arena;
+  window.shadowBoundLobby = new LobbyRosterRenderer(
+    document.querySelector("#lobbyParticles"),
+    document.querySelector("#lobbyHeroSlots")
+  );
 })();

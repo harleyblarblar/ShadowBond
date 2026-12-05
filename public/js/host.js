@@ -5,7 +5,6 @@ const lobbyRoom = document.querySelector("#lobbyRoom");
 const arenaPanel = document.querySelector("#arenaPanel");
 const roomCode = document.querySelector("#roomCode");
 const roomQr = document.querySelector("#roomQr");
-const playerList = document.querySelector("#playerList");
 const hostError = document.querySelector("#hostError");
 const lobbyMessage = document.querySelector("#lobbyMessage");
 const lobbyError = document.querySelector("#lobbyError");
@@ -63,13 +62,23 @@ function updateStartControl(status) {
   if (startPending) {
     lobbyMessage.textContent = "Starting match...";
   } else if (players.length === 0) {
-    lobbyMessage.textContent = "Waiting for players to join.";
+    lobbyMessage.textContent = "Waiting for P1 to join.";
+  } else if (players.some((player) => !player.connected)) {
+    const disconnected = players.find((player) => !player.connected);
+    lobbyMessage.textContent = `Waiting for P${disconnected.slot} to reconnect.`;
+  } else if (players.some((player) => !player.ready)) {
+    const unready = players.filter((player) => !player.ready).map((player) => `P${player.slot}`);
+    lobbyMessage.textContent = `Waiting for ${unready.join(" and ")} to READY.`;
   } else if (players.length < 2) {
-    lobbyMessage.textContent = "At least two players must join before the match can start.";
-  } else if (!allReady) {
-    lobbyMessage.textContent = "Waiting for every connected player to be READY.";
+    lobbyMessage.textContent = "Waiting for at least one more fighter to join.";
   } else {
-    lobbyMessage.textContent = "All players are READY. Start the match when you're ready.";
+    const occupied = new Set(players.map((player) => player.slot));
+    const maxPlayers = window.SHADOWBOUND_GAME_CONFIG.room.maxPlayers;
+    const nextSlot = Array.from({ length: maxPlayers }, (_, index) => index + 1)
+      .find((slot) => !occupied.has(slot));
+    lobbyMessage.textContent = nextSlot
+      ? `All joined fighters are READY. Start now, or wait for P${nextSlot}.`
+      : "All four fighters are READY. Start the match when you're ready.";
   }
 }
 
@@ -90,20 +99,7 @@ startButton.addEventListener("click", () => {
 socket.on("room:status", (status) => {
   latestRoomStatus = status;
   arenaRenderer.setPlayers(status.players);
-  playerList.replaceChildren();
-  playerList.hidden = status.players.length === 0;
-  for (const player of status.players) {
-    const chip = document.createElement("div");
-    chip.className = `player-chip p${player.slot}`;
-    const label = document.createElement("span");
-    label.textContent = `P${player.slot}`;
-    const name = document.createElement("strong");
-    name.textContent = player.name;
-    const state = document.createElement("small");
-    state.textContent = `${player.connected ? "Connected" : "Disconnected — grace period"}${player.ready ? " - Ready" : ""}`;
-    chip.append(label, name, state);
-    playerList.appendChild(chip);
-  }
+  window.shadowBoundLobby.setPlayers(status.players);
   updateStartControl(status);
 
   if (status.phase !== "lobby") {
@@ -112,8 +108,17 @@ socket.on("room:status", (status) => {
   }
 });
 
+socket.on("lobby:emote", (payload) => {
+  if (payload && Number.isInteger(payload.slot)) {
+    window.shadowBoundLobby.playEmote(payload.slot, payload.emote);
+  }
+});
+
 socket.on("state:snapshot", (snapshot) => {
   arenaRenderer.setSnapshot(snapshot);
+  if (snapshot.phase === "countdown") {
+    lobbyMessage.textContent = `FIGHT BEGINS IN ${Math.ceil(snapshot.timer)}`;
+  }
   if (snapshot.phase !== "lobby") {
     lobbyRoom.hidden = true;
     arenaPanel.hidden = false;
