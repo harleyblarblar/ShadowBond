@@ -51,3 +51,22 @@ Status: Complete - automated Milestone 2 checks passed
 
 ### Next
 Milestone 3: arena, server simulation, and desktop rendering.
+
+## Four-player room update
+
+Status: Room and spawn assignment implemented and verified
+
+### Done
+- Room capacity increased to four players, with a fifth rejected.
+- Player slots remain reclaimable by token for 10 seconds after disconnect.
+- Disconnected slots become available after the grace period.
+- Lobby reports four slots and each player's configured spawn point.
+- P1/P3 spawn on the ground; P2/P4 spawn on upper-left/upper-right platforms.
+- Bot test covers full room, disconnect grace/reclaim, slot expiration, and reuse.
+
+### Known Issues
+- The arena renderer and movement simulation are not implemented yet, so the configured platforms/spawn points are not yet visible as fighters on the desktop.
+- Four-player target selection and scoring details remain to be resolved before implementing combat.
+
+### Next
+Milestone 3 must render and simulate all four fighters and platforms.

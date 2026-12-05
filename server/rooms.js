@@ -17,7 +17,7 @@ class RoomManager {
       paused: false,
       hostDisconnectTimer: null,
       idleTimer: null,
-      players: [null, null],
+      players: Array(config.room.maxPlayers).fill(null),
       lastActivity: Date.now()
     };
     this.rooms.set(roomCode, room);
@@ -51,7 +51,7 @@ class RoomManager {
     room.lastActivity = Date.now();
     if (room.idleTimer) clearTimeout(room.idleTimer);
     room.idleTimer = setTimeout(() => {
-      this.rooms.delete(room.code);
+      this.removeRoom(room.code);
     }, config.room.idleTimeoutMs);
   }
 
@@ -62,12 +62,18 @@ class RoomManager {
     if (typeof sessionToken === "string" && sessionToken.length > 0) {
       const slotIndex = room.players.findIndex((player) => player && player.sessionToken === sessionToken);
       if (slotIndex >= 0) {
-        const previousSocketId = room.players[slotIndex].socketId;
-        room.players[slotIndex].socketId = socketId;
-        room.players[slotIndex].name = this.sanitizeName(name, slotIndex);
-        room.players[slotIndex].connected = true;
-        room.players[slotIndex].heartbeatAt = Date.now();
-        room.players[slotIndex].heldInputs = room.players[slotIndex].heldInputs || {
+        const player = room.players[slotIndex];
+        const previousSocketId = player.socketId;
+        if (player.disconnectTimer) {
+          clearTimeout(player.disconnectTimer);
+          player.disconnectTimer = null;
+        }
+        player.socketId = socketId;
+        player.name = this.sanitizeName(name, slotIndex);
+        player.connected = true;
+        player.heartbeatAt = Date.now();
+        player.lastSequence = 0;
+        player.heldInputs = player.heldInputs || {
           left: false,
           right: false,
           crouch: false,
@@ -96,7 +102,9 @@ class RoomManager {
       ready: false,
       heartbeatAt: Date.now(),
       heldInputs: { left: false, right: false, crouch: false, block: false },
-      lastSequence: 0
+      lastSequence: 0,
+      spawn: { ...config.arena.playerSpawns[slotIndex] },
+      disconnectTimer: null
     };
     this.touch(room);
     return { slot: slotIndex + 1, sessionToken: token };
@@ -145,16 +153,34 @@ class RoomManager {
     return changed;
   }
 
+  markPlayerDisconnected(room, player, onExpired) {
+    player.connected = false;
+    player.heldInputs = { left: false, right: false, crouch: false, block: false };
+    if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    player.disconnectTimer = setTimeout(() => {
+      const currentPlayer = room.players[player.slot - 1];
+      if (currentPlayer !== player || player.connected) return;
+      room.players[player.slot - 1] = null;
+      player.disconnectTimer = null;
+      this.touch(room);
+      onExpired();
+    }, config.room.playerDisconnectGraceMs);
+    if (player.disconnectTimer.unref) player.disconnectTimer.unref();
+  }
+
   status(room) {
     return {
       hostConnected: room.hostConnected,
+      maxPlayers: config.room.maxPlayers,
+      platforms: config.arena.platforms,
       players: room.players
         .filter(Boolean)
         .map((player) => ({
           slot: player.slot,
           name: player.name,
           connected: player.connected,
-          ready: player.ready
+          ready: player.ready,
+          spawn: player.spawn
         })),
       paused: room.paused
     };
@@ -173,6 +199,9 @@ class RoomManager {
     if (!room) return;
     if (room.idleTimer) clearTimeout(room.idleTimer);
     if (room.hostDisconnectTimer) clearTimeout(room.hostDisconnectTimer);
+    for (const player of room.players) {
+      if (player && player.disconnectTimer) clearTimeout(player.disconnectTimer);
+    }
     this.rooms.delete(room.code);
   }
 }

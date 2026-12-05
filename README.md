@@ -1,6 +1,6 @@
 # ShadowBound
 
-Real-time two-player browser fighting game. The desktop hosts a room and two smartphones act as controllers.
+Real-time four-player browser fighting game. The desktop hosts a room and four smartphones act as controllers.
 
 ## Run locally
 
@@ -19,4 +19,4 @@ Open `http://localhost:3000` on the desktop. Create a room, then open the displa
 npm test
 ```
 
-The multiplayer bot test starts a temporary server and uses four independent Socket.IO clients: a host, two players, and one rejected third player.
+The multiplayer bot test starts a temporary server and uses independent Socket.IO clients to verify four player slots, a rejected fifth player, reconnection, and input validation.

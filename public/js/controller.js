@@ -65,7 +65,12 @@ function joinRoom() {
   joinButton.disabled = true;
   const sessionToken = localStorage.getItem(sessionKey(roomCode)) || undefined;
 
-  socket.emit("player:join", { roomCode, name, sessionToken }, (response) => {
+  const handleJoin = (response, allowExpiredTokenRetry) => {
+    if (response?.error?.code === "INVALID_SESSION" && sessionToken && allowExpiredTokenRetry) {
+      localStorage.removeItem(sessionKey(roomCode));
+      socket.emit("player:join", { roomCode, name }, (retryResponse) => handleJoin(retryResponse, false));
+      return;
+    }
     joinButton.disabled = false;
     if (!response || response.error) {
       joinError.textContent = response?.error?.message || "Could not join room";
@@ -79,11 +84,12 @@ function joinRoom() {
     joinScreen.hidden = true;
     controlPanel.hidden = false;
     identity.textContent = `P${joinedSlot}`;
-    identity.style.color = joinedSlot === 1 ? "#57a7ff" : "#ff6b78";
+    identity.style.color = ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"][joinedSlot - 1];
     lobbyPlayerName.textContent = name || `Player ${joinedSlot}`;
     lobbyOverlay.hidden = false;
     requestWakeLock();
-  });
+  };
+  socket.emit("player:join", { roomCode, name, sessionToken }, (response) => handleJoin(response, true));
 }
 
 joinButton.addEventListener("click", joinRoom);

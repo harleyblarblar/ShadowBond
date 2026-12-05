@@ -12,7 +12,7 @@ If no project exists, initialize it from scratch. If one exists, inspect it firs
 
 ## Project
 
-SHADOWBOUND is a browser-based, real-time, 2-player fighting game.
+SHADOWBOUND is a browser-based, real-time, 4-player fighting game.
 A laptop displays the fight. Two smartphones are the controllers. Everything runs through a public server.
 Domain: https://shadowbound.web.id
 

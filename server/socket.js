@@ -206,7 +206,9 @@ function setupSocket(io, roomManager) {
       if (room && socket.data.playerSlot) {
         const player = room.players[socket.data.playerSlot - 1];
         if (player && player.socketId === socket.id) {
-          player.connected = false;
+          roomManager.markPlayerDisconnected(room, player, () => {
+            io.to(room.code).emit("room:status", roomManager.status(room));
+          });
           roomManager.touch(room);
           io.to(room.code).emit("room:status", roomManager.status(room));
         }

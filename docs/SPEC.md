@@ -7,14 +7,14 @@ All numeric values below are starting values. They must live in `shared/config.j
 
 ## 1. Concept and flow
 
-Real-time 2-player fighting game. The fight is shown on a laptop. Each player uses their own smartphone as a controller. Players can be on different networks (mobile data or Wi-Fi) over the public internet.
+Real-time 4-player fighting game. The fight is shown on a laptop. Each player uses their own smartphone as a controller. Players can be on different networks (mobile data or Wi-Fi) over the public internet.
 
 Expected flow:
 
 1. Open https://shadowbound.web.id on the laptop and press CREATE ROOM.
 2. The desktop shows a room code and a QR code.
-3. Player 1 scans the QR code and enters a name. Player 2 does the same.
-4. Both phones show their player identity. Both players press READY.
+3. Each player scans the QR code and enters a name.
+4. All four phones show their player identity. Players press READY.
 5. Countdown, then a best-of-three match.
 6. The server decides the winner. Both players press READY again (or the host presses REMATCH) to rematch.
 
@@ -25,10 +25,11 @@ The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it ser
 ## 2. Rooms and players
 
 - Room code: 5 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no look-alike characters). Codes must be unique among active rooms.
-- Maximum two players per room. First valid controller becomes Player 1, second becomes Player 2, a third receives `ROOM_FULL`.
-- Each player gets a unique session token. A phone that reconnects with a valid token reclaims its original slot. Invalid tokens receive `INVALID_SESSION`.
+- Maximum four players per room. The first four valid controllers fill slots P1-P4; a fifth receives `ROOM_FULL`.
+- Each player gets a unique session token. When a controller disconnects, its slot and token remain reclaimable for a configurable 10-second grace period. Reconnecting with a valid token during that period reclaims the original slot. After the grace period the slot is freed and the expired token receives `INVALID_SESSION`.
 - A second connection using the same token replaces the first (duplicate protection). One phone must never control both fighters.
-- Player name: entered on the controller (max 12 characters, default "Player 1" / "Player 2"), remembered in localStorage.
+- Player name: entered on the controller (max 12 characters, default "Player N" for the assigned slot), remembered in localStorage.
+- Spawn positions are assigned by slot: P1 left ground, P2 upper-left platform, P3 right ground, P4 upper-right platform. Positions and platform dimensions are configured in `shared/config.js`.
 - Abandoned rooms are cleaned up after a configurable idle timeout.
 
 ---
@@ -52,7 +53,7 @@ Server to clients:
 
 | Event | Payload |
 |---|---|
-| `room:status` | `{ hostConnected, players: [{slot, name, connected, ready}], paused }` |
+| `room:status` | `{ hostConnected, maxPlayers, platforms, players: [{slot, name, connected, ready, spawn}], paused }` |
 | `state:snapshot` | `{ tick, phase, timer, round, score, fighters: [{x, y, facing, state, hp, meter}] }` |
 | `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd` |
 | `error:notice` | `{ code, message }` |
@@ -66,7 +67,8 @@ Clients may include a sequence number for ordering and debugging. The server ign
 
 ### Arena and movement
 
-- 2D side view. Logical size 1600 x 900. Ground level configurable. The renderer scales to any desktop resolution.
+- 2D side view. Logical size 1600 x 900. Ground level and platforms configurable. The renderer scales to any desktop resolution.
+- Four fighters spawn left ground, upper-left platform, right ground, and upper-right platform in P1-P4 order.
 - Fighters stay inside arena bounds and cannot overlap beyond a small configurable amount.
 - Facing direction always points toward the opponent.
 - One movement speed (walk). There is no run state.
@@ -125,7 +127,7 @@ The controller uses two full-screen states:
 
 The controller is full-viewport landscape (`100dvh`) with safe-area insets and no scrolling. Portrait mode shows a "rotate your phone" overlay.
 
-- Small top bar: P1/P2 identity and color, connection status, own health, and own special meter.
+- Small top bar: P1-P4 identity and color, connection status, own health, and own special meter.
 - READY lives in a lobby overlay over the controller layout before the match.
 - Left side: a floating virtual joystick that appears wherever the thumb first touches inside the left half of the screen and disappears on release.
   - The touch point is the joystick center.
@@ -193,15 +195,15 @@ Create files only when they serve a purpose. Do not create empty placeholder fil
 
 `tests/multiplayer-bots.js` starts in Milestone 1 and grows with every milestone. It uses two (and a third) independent `socket.io-client` bots with real assertions. It must fail when behavior is wrong and never just print SUCCESS.
 
-Coverage by the end: create room, join both bots, independent identities, third bot rejected with `ROOM_FULL`, movement updates, invalid and rate-limited input rejected, attacks and health changes, blocking, cooldown enforcement, special meter, full match with winner, draw handling, heartbeat timeout clearing held inputs, controller disconnect and reconnect with token, host disconnect pause and resume, and the server staying alive throughout.
+Coverage by the end: create room, join four bots, independent identities, fifth bot rejected with `ROOM_FULL`, movement updates, invalid and rate-limited input rejected, attacks and health changes, blocking, cooldown enforcement, special meter, full match with winner, draw handling, heartbeat timeout clearing held inputs, controller disconnect and token reclaim within the grace period, slot release after grace expiry, host disconnect pause and resume, and the server staying alive throughout.
 
 `tests/combat.test.js` covers damage, blocking, meter, and round rules directly.
 
 Manual device checklist (document it, and mark each item as performed or not performed):
 
 - Laptop shows the game.
-- Android phone 1 controls Player 1 and phone 2 controls Player 2.
-- The phones are on different networks.
+- Four Android phones control Players 1-4 independently.
+- The phones are tested across different networks.
 - Touch controls, landscape layout, and wake lock work.
 - Reconnection works.
 - Gameplay stays responsive under ordinary network conditions.
@@ -225,19 +227,19 @@ Each milestone ends with the report and approval stop described in the instructi
 
 **Milestone 1: Backend, rooms, and desktop lobby**
 Project init, Express, Socket.IO, room creation and joining, room codes, session tokens, validation and rate limits, desktop lobby with room code and QR code, minimal controller join page, `PROGRESS.md`, and the first version of `tests/multiplayer-bots.js`.
-Acceptance: the desktop shows a code and QR code. Two bots join one room with different identities, a third is rejected, and the bot test passes with real assertions.
+Acceptance: the desktop shows a code and QR code. Four bots join one room with different identities, a fifth is rejected, and the bot test passes with real assertions.
 
 **Milestone 2: Mobile controllers**
 Full controller UI, name entry, touch controls, input events, heartbeat, reconnection with token, wake lock, rotate overlay.
-Acceptance: two controllers send validated inputs to one room. A stuck input clears after heartbeat loss. A reconnecting phone reclaims its slot. Bot test extended and passing.
+Acceptance: four controllers send validated inputs to one room. A stuck input clears after heartbeat loss. A reconnecting phone reclaims its slot during the grace period. Bot test extended and passing.
 
 **Milestone 3: Arena, simulation, and rendering**
 60 tps movement simulation, snapshots, canvas arena, two fighters, animation states, HUD, interpolation, host disconnect pause and resume.
-Acceptance: two controllers move their fighters and both appear on the desktop. Host disconnect pauses and resumes correctly. Bot test extended and passing.
+Acceptance: four controllers move their fighters, all four appear on the desktop, and the upper fighters stand on platforms. Host disconnect pauses and resumes correctly. Bot test extended and passing.
 
 **Milestone 4: Combat and match flow**
 Hitboxes, hurtboxes, attacks, blocking, damage, cooldowns, meter, knockback, rounds, draws, sudden death, ready and rematch flow.
-Acceptance: two bots complete a full match with verified damage, blocking, cooldowns, meter, winner, and rematch.
+Acceptance: four bots complete a full match with verified damage, blocking, cooldowns, meter, winner, and rematch.
 
 **Milestone 5: Menu, settings, and polish**
 Main menu, how to play, settings, visual effects, transitions, improved procedural graphics, responsive layouts.
@@ -254,9 +256,9 @@ Acceptance: automated tests pass and the deployment procedure is documented.
 Mark an item complete only when verified.
 
 - [ ] Desktop can create a room with a unique code and QR code
-- [ ] Player 1 and Player 2 join from separate phones with independent identities
-- [ ] A third join is rejected
-- [ ] Both controllers work independently and both fighters appear on the desktop
+- [ ] Players 1-4 join from separate phones with independent identities
+- [ ] A fifth join is rejected
+- [ ] All four controllers work independently and all fighters appear on the desktop
 - [ ] Movement synchronizes correctly
 - [ ] Combat is server-authoritative; attacks, blocking, and cooldowns work
 - [ ] Special meter and health update correctly

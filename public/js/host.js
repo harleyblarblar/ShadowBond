@@ -48,7 +48,7 @@ createButton.addEventListener("click", () => {
 
 socket.on("room:status", (status) => {
   playerList.replaceChildren();
-  for (let slot = 1; slot <= 2; slot += 1) {
+  for (let slot = 1; slot <= status.maxPlayers; slot += 1) {
     const player = status.players.find((item) => item.slot === slot);
     const chip = document.createElement("div");
     chip.className = `player-chip p${slot}`;
@@ -58,7 +58,7 @@ socket.on("room:status", (status) => {
     name.textContent = player ? player.name : "Waiting...";
     const state = document.createElement("small");
     state.textContent = player
-      ? `${player.connected ? "Connected" : "Disconnected"}${player.ready ? " - Ready" : ""}`
+      ? `${player.connected ? "Connected" : "Disconnected — grace period"}${player.ready ? " - Ready" : ""}`
       : "Open slot";
     chip.append(label, name, state);
     playerList.appendChild(chip);

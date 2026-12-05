@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { io: createClient } = require("socket.io-client");
 const { createServer } = require("../server");
+const config = require("../shared/config");
 
 function emitAck(socket, event, payload) {
   return new Promise((resolve, reject) => {
@@ -26,6 +27,7 @@ async function waitForConnect(socket) {
 }
 
 async function main() {
+  config.room.playerDisconnectGraceMs = 300;
   const { server, roomManager } = createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -35,6 +37,9 @@ async function main() {
   const player1 = createClient(url, { transports: ["websocket"], reconnection: false });
   const player2 = createClient(url, { transports: ["websocket"], reconnection: false });
   const third = createClient(url, { transports: ["websocket"], reconnection: false });
+  const fourth = createClient(url, { transports: ["websocket"], reconnection: false });
+  const fifth = createClient(url, { transports: ["websocket"], reconnection: false });
+  const fourthReconnect = createClient(url, { transports: ["websocket"], reconnection: false });
   const reconnectPlayer1 = createClient(url, { transports: ["websocket"], reconnection: false });
 
   try {
@@ -43,6 +48,9 @@ async function main() {
       waitForConnect(player1),
       waitForConnect(player2),
       waitForConnect(third),
+      waitForConnect(fourth),
+      waitForConnect(fifth),
+      waitForConnect(fourthReconnect),
       waitForConnect(reconnectPlayer1)
     ]);
 
@@ -67,9 +75,21 @@ async function main() {
     assert.notEqual(join1.sessionToken, join2.sessionToken);
     assert.notEqual(join1.slot, join2.slot);
 
-    const rejected = await emitAck(third, "player:join", {
+    const join3 = await emitAck(third, "player:join", {
       roomCode: created.roomCode,
-      name: "Intruder"
+      name: "Gamma"
+    });
+
+    const join4 = await emitAck(fourth, "player:join", {
+      roomCode: created.roomCode,
+      name: "Delta"
+    });
+    assert.equal(join3.slot, 3);
+    assert.equal(join4.slot, 4);
+
+    const rejected = await emitAck(fifth, "player:join", {
+      roomCode: created.roomCode,
+      name: "Fifth"
     });
     assert.equal(rejected.error.code, "ROOM_FULL");
 
@@ -78,11 +98,14 @@ async function main() {
     });
     player1.emit("player:ready", { ready: true });
     const status = await statusPromise;
-    assert.equal(status.players.length, 2);
-    assert.deepEqual(status.players.map((player) => player.name), ["Alpha", "Beta"]);
+    assert.equal(status.maxPlayers, 4);
+    assert.equal(status.players.length, 4);
+    assert.deepEqual(status.players.map((player) => player.name), ["Alpha", "Beta", "Gamma", "Delta"]);
     assert.equal(status.players[0].connected, true);
     assert.equal(status.players[1].connected, true);
     assert.equal(status.players[0].ready, true);
+    assert.deepEqual(status.players.map((player) => player.spawn), config.arena.playerSpawns);
+    assert.deepEqual(status.platforms, config.arena.platforms);
 
     const resumed = await emitAck(host, "host:resume", {
       roomCode: created.roomCode,
@@ -95,6 +118,57 @@ async function main() {
       name: "Nobody"
     });
     assert.equal(missing.error.code, "ROOM_NOT_FOUND");
+
+    fourth.emit("input:state", {
+      seq: 25,
+      left: true,
+      right: false,
+      crouch: false,
+      block: false
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(roomManager.getRoom(created.roomCode).players[3].lastSequence, 25);
+    fourth.disconnect();
+    const unavailableDuringGrace = await emitAck(fifth, "player:join", {
+      roomCode: created.roomCode,
+      name: "Fifth During Grace"
+    });
+    assert.equal(unavailableDuringGrace.error.code, "ROOM_FULL");
+
+    const reclaimDuringGrace = await emitAck(fourthReconnect, "player:join", {
+      roomCode: created.roomCode,
+      name: "Delta Reclaimed",
+      sessionToken: join4.sessionToken
+    });
+    assert.equal(reclaimDuringGrace.slot, 4);
+    fourthReconnect.emit("input:state", {
+      seq: 1,
+      left: false,
+      right: true,
+      crouch: false,
+      block: false
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(roomManager.getRoom(created.roomCode).players[3].lastSequence, 1);
+
+    fourthReconnect.disconnect();
+    await new Promise((resolve) => setTimeout(resolve, config.room.playerDisconnectGraceMs + 100));
+    let room = roomManager.getRoom(created.roomCode);
+    assert.equal(room.players[3], null, "disconnected slot should be emptied when reclaim grace expires");
+
+    const expiredToken = await emitAck(fifth, "player:join", {
+      roomCode: created.roomCode,
+      name: "Delta Returned",
+      sessionToken: join4.sessionToken
+    });
+    assert.equal(expiredToken.error.code, "INVALID_SESSION");
+
+    const joinedOpenSlot = await emitAck(fifth, "player:join", {
+      roomCode: created.roomCode,
+      name: "Epsilon"
+    });
+    assert.equal(joinedOpenSlot.slot, 4, "next player should take the expired slot");
+    assert.equal(roomManager.getRoom(created.roomCode).players[3].spawn.platformId, "upper-right");
 
     const rejoined = await emitAck(reconnectPlayer1, "player:join", {
       roomCode: created.roomCode,
@@ -112,7 +186,7 @@ async function main() {
       block: false
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    let room = roomManager.getRoom(created.roomCode);
+    room = roomManager.getRoom(created.roomCode);
     assert.equal(room.players[0].heldInputs.left, true);
 
     reconnectPlayer1.emit("input:state", {
@@ -158,7 +232,7 @@ async function main() {
     });
     assert.equal(invalidStateNotice.code, "INVALID_PAYLOAD");
 
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 900));
     room = roomManager.getRoom(created.roomCode);
     assert.deepEqual(room.players[0].heldInputs, {
       left: false,
@@ -194,6 +268,9 @@ async function main() {
     player1.disconnect();
     player2.disconnect();
     third.disconnect();
+    fourth.disconnect();
+    fifth.disconnect();
+    fourthReconnect.disconnect();
     reconnectPlayer1.disconnect();
     await new Promise((resolve) => server.close(resolve));
   }
