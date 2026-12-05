@@ -1,0 +1,170 @@
+const crypto = require("crypto");
+const config = require("../shared/config");
+const { ERROR_CODES } = require("../shared/constants");
+
+function createWindowLimiter(windowMs, limit) {
+  const timestamps = [];
+  return () => {
+    const now = Date.now();
+    while (timestamps.length && timestamps[0] <= now - windowMs) timestamps.shift();
+    if (timestamps.length >= limit) return false;
+    timestamps.push(now);
+    return true;
+  };
+}
+
+function validPayload(value, fields) {
+  return value !== null && typeof value === "object" && fields.every((field) => Object.prototype.hasOwnProperty.call(value, field));
+}
+
+function setupSocket(io, roomManager) {
+  io.on("connection", (socket) => {
+    const ip = socket.handshake.address;
+    socket.data.ip = ip;
+    socket.data.createLimiter = createWindowLimiter(60 * 1000, config.networking.roomCreateLimitPerMinute);
+    socket.data.joinLimiter = createWindowLimiter(60 * 1000, config.networking.joinLimitPerMinute);
+    socket.data.inputLimiter = createWindowLimiter(1000, config.networking.inputRateLimitPerSecond);
+    socket.data.actionLimiter = createWindowLimiter(1000, config.networking.actionRateLimitPerSecond);
+
+    socket.on("host:create", (ack) => {
+      if (typeof ack !== "function") return;
+      if (!socket.data.createLimiter()) {
+        ack({ error: { code: ERROR_CODES.RATE_LIMITED, message: "Too many room creation attempts" } });
+        return;
+      }
+      try {
+        const room = roomManager.createRoom(socket.id);
+        socket.join(room.code);
+        socket.data.hostRoomCode = room.code;
+        ack({ roomCode: room.code, hostToken: room.hostToken });
+        io.to(room.code).emit("room:status", roomManager.status(room));
+      } catch (error) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: error.message } });
+      }
+    });
+
+    socket.on("host:resume", (payload, ack) => {
+      if (!validPayload(payload || {}, ["roomCode", "hostToken"])) {
+        if (typeof ack === "function") ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid resume payload" } });
+        return;
+      }
+      const ok = roomManager.resumeHost(payload.roomCode, payload.hostToken, socket.id);
+      if (!ok) {
+        if (typeof ack === "function") ack({ error: { code: ERROR_CODES.INVALID_SESSION, message: "Invalid host session" } });
+        return;
+      }
+      const room = roomManager.getRoom(payload.roomCode);
+      socket.join(room.code);
+      socket.data.hostRoomCode = room.code;
+      if (typeof ack === "function") ack({ ok: true });
+      io.to(room.code).emit("room:status", roomManager.status(room));
+    });
+
+    socket.on("player:join", (payload, ack) => {
+      if (typeof ack !== "function") return;
+      if (!validPayload(payload || {}, ["roomCode", "name"])) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "roomCode and name are required" } });
+        return;
+      }
+      if (!socket.data.joinLimiter()) {
+        ack({ error: { code: ERROR_CODES.RATE_LIMITED, message: "Too many join attempts" } });
+        return;
+      }
+      if (typeof payload.roomCode !== "string" || typeof payload.name !== "string") {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid join payload" } });
+        return;
+      }
+      if (payload.name.length > 64) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Name is too long" } });
+        return;
+      }
+      const sessionToken = typeof payload.sessionToken === "string" ? payload.sessionToken : undefined;
+      const result = roomManager.joinPlayer(payload.roomCode, payload.name, sessionToken, socket.id);
+      if (result.error) {
+        ack({ error: { code: result.error, message: result.error.replace(/_/g, " ") } });
+        return;
+      }
+      const room = roomManager.getRoom(payload.roomCode);
+      socket.join(room.code);
+      socket.data.playerRoomCode = room.code;
+      socket.data.playerSlot = result.slot;
+      if (result.replacedSocketId) {
+        const oldSocket = io.sockets.sockets.get(result.replacedSocketId);
+        if (oldSocket) oldSocket.disconnect(true);
+      }
+      ack({ slot: result.slot, sessionToken: result.sessionToken });
+      io.to(room.code).emit("room:status", roomManager.status(room));
+    });
+
+    socket.on("player:ready", (payload) => {
+      if (!validPayload(payload || {}, ["ready"]) || typeof payload.ready !== "boolean") {
+        socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "ready must be a boolean" });
+        return;
+      }
+      const room = roomManager.findRoomBySocket(socket.id);
+      if (!room) return;
+      const player = room.players[socket.data.playerSlot - 1];
+      if (!player || player.socketId !== socket.id) return;
+      player.ready = payload.ready;
+      roomManager.touch(room);
+      io.to(room.code).emit("room:status", roomManager.status(room));
+    });
+
+    socket.on("input:heartbeat", () => {
+      const room = roomManager.findRoomBySocket(socket.id);
+      if (room) roomManager.touch(room);
+    });
+
+    socket.on("input:state", (payload) => {
+      if (!socket.data.inputLimiter()) {
+        socket.emit("error:notice", { code: ERROR_CODES.RATE_LIMITED, message: "Input rate limit exceeded" });
+        return;
+      }
+      socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "Input simulation is not available in Milestone 1" });
+    });
+
+    socket.on("input:action", (payload) => {
+      if (!socket.data.actionLimiter()) {
+        socket.emit("error:notice", { code: ERROR_CODES.RATE_LIMITED, message: "Action rate limit exceeded" });
+        return;
+      }
+      socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "Action simulation is not available in Milestone 1" });
+    });
+
+    socket.on("host:rematch", () => {
+      const room = socket.data.hostRoomCode ? roomManager.getRoom(socket.data.hostRoomCode) : null;
+      if (room) roomManager.touch(room);
+    });
+
+    socket.on("disconnect", () => {
+      const hostRoom = socket.data.hostRoomCode
+        ? roomManager.getRoom(socket.data.hostRoomCode)
+        : null;
+      if (hostRoom && hostRoom.hostSocketId === socket.id) {
+        roomManager.markHostDisconnected(hostRoom, io);
+        io.to(hostRoom.code).emit("room:status", roomManager.status(hostRoom));
+        if (hostRoom.hostDisconnectTimer) clearTimeout(hostRoom.hostDisconnectTimer);
+        hostRoom.hostDisconnectTimer = setTimeout(() => {
+          roomManager.removeRoom(hostRoom.code);
+          io.to(hostRoom.code).emit("error:notice", {
+            code: "ROOM_NOT_FOUND",
+            message: "Room ended after host disconnected"
+          });
+        }, config.room.hostDisconnectTimeoutMs);
+      }
+
+      const playerRoomCode = socket.data.playerRoomCode;
+      const room = playerRoomCode ? roomManager.getRoom(playerRoomCode) : null;
+      if (room && socket.data.playerSlot) {
+        const player = room.players[socket.data.playerSlot - 1];
+        if (player && player.socketId === socket.id) {
+          player.connected = false;
+          roomManager.touch(room);
+          io.to(room.code).emit("room:status", roomManager.status(room));
+        }
+      }
+    });
+  });
+}
+
+module.exports = setupSocket;

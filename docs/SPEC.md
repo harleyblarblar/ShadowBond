@@ -1,0 +1,256 @@
+# SHADOWBOUND: Specification (v2.1)
+
+Save this file as `docs/SPEC.md`. Rules, security, and workflow are in `.github/copilot-instructions.md`.
+All numeric values below are starting values. They must live in `shared/config.js` and be easy to rebalance.
+
+---
+
+## 1. Concept and flow
+
+Real-time 2-player fighting game. The fight is shown on a laptop. Each player uses their own smartphone as a controller. Players can be on different networks (mobile data or Wi-Fi) over the public internet.
+
+Expected flow:
+
+1. Open https://shadowbound.web.id on the laptop and press CREATE ROOM.
+2. The desktop shows a room code and a QR code.
+3. Player 1 scans the QR code and enters a name. Player 2 does the same.
+4. Both phones show their player identity. Both players press READY.
+5. Countdown, then a best-of-three match.
+6. The server decides the winner. Both players press READY again (or the host presses REMATCH) to rematch.
+
+The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it server-side with the `qrcode` npm package so no CDN is needed. Manual room-code entry must also work.
+
+---
+
+## 2. Rooms and players
+
+- Room code: 5 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no look-alike characters). Codes must be unique among active rooms.
+- Maximum two players per room. First valid controller becomes Player 1, second becomes Player 2, a third receives `ROOM_FULL`.
+- Each player gets a unique session token. A phone that reconnects with a valid token reclaims its original slot. Invalid tokens receive `INVALID_SESSION`.
+- A second connection using the same token replaces the first (duplicate protection). One phone must never control both fighters.
+- Player name: entered on the controller (max 12 characters, default "Player 1" / "Player 2"), remembered in localStorage.
+- Abandoned rooms are cleaned up after a configurable idle timeout.
+
+---
+
+## 3. Socket.IO protocol
+
+Client to server:
+
+| Event | Payload | Notes |
+|---|---|---|
+| `host:create` | none | Ack: `{ roomCode, hostToken }` |
+| `host:resume` | `{ roomCode, hostToken }` | Desktop reconnect |
+| `player:join` | `{ roomCode, name, sessionToken? }` | Ack: `{ slot, sessionToken }` or `{ error }` |
+| `player:ready` | `{ ready }` | Used for start and rematch |
+| `input:state` | `{ seq, left, right, crouch, block }` | Held inputs. Sent on change. |
+| `input:action` | `{ seq, action }` | `action` is `jump`, `light`, `heavy`, or `special` |
+| `input:heartbeat` | none | Every 250 ms |
+| `host:rematch` | none | Host-triggered rematch |
+
+Server to clients:
+
+| Event | Payload |
+|---|---|
+| `room:status` | `{ hostConnected, players: [{slot, name, connected, ready}], paused }` |
+| `state:snapshot` | `{ tick, phase, timer, round, score, fighters: [{x, y, facing, state, hp, meter}] }` |
+| `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd` |
+| `error:notice` | `{ code, message }` |
+
+Error codes: `ROOM_NOT_FOUND`, `ROOM_FULL`, `INVALID_SESSION`, `INVALID_PAYLOAD`, `RATE_LIMITED`.
+Clients may include a sequence number for ordering and debugging. The server ignores stale sequence numbers.
+
+---
+
+## 4. Gameplay
+
+### Arena and movement
+
+- 2D side view. Logical size 1600 x 900. Ground level configurable. The renderer scales to any desktop resolution.
+- Fighters stay inside arena bounds and cannot overlap beyond a small configurable amount.
+- Facing direction always points toward the opponent.
+- One movement speed (walk). There is no run state.
+- Fighter states: idle, walking, jumping, crouching, attacking, blocking, hit, victory, defeat.
+
+### Starting config values
+
+| Parameter | Value |
+|---|---|
+| Max health | 1000 |
+| Walk speed | 320 units/s |
+| Jump duration / peak height | 700 ms / 220 units |
+| Standing hurtbox | 90 x 240 |
+| Crouching hurtbox | 90 x 150 |
+| Round time | 99 s |
+| Countdown | 3 s |
+| Max rounds in a match | 5 (first to 2 wins) |
+
+### Attacks
+
+| Attack | Damage | Startup | Active | Recovery | Cooldown | Hitbox (w x h) | Knockback | Hitstun | Meter gained |
+|---|---|---|---|---|---|---|---|---|---|
+| Light | 50 | 80 ms | 100 ms | 170 ms | 350 ms | 110 x 60 | 40 units | 200 ms | +10 |
+| Heavy | 120 | 250 ms | 120 ms | 380 ms | 900 ms | 150 x 80 | 120 units | 400 ms | +20 |
+| Special | 200 | 300 ms | 200 ms | 500 ms | 5000 ms | 300 x 120 | 220 units | 600 ms | costs 100 |
+
+- Hitboxes extend from the attacker toward their facing direction. Hurtboxes depend on standing or crouching.
+- An attack can damage the opponent only once per use.
+- Fighters cannot start a new attack during startup, active, or recovery of their current one.
+- Special meter: 0 to 100, server-controlled. Meter is gained only when a light or heavy attack hits an unblocked opponent. Blocked hits and whiffs give no meter. Special requires a full meter and is rejected otherwise.
+
+### Blocking
+
+- Holding block (standing or crouching) reduces damage by 70% and halves knockback. A blocking fighter cannot move or attack.
+- No high/low block distinction in this version.
+
+### Rounds and matches
+
+- Round ends on KO, or on time-out. On time-out, the player with more health wins the round. Equal health is a draw.
+- A draw awards no point to either player.
+- First to 2 round wins takes the match. If 5 rounds are played with no match winner, play one sudden-death round: the first hit wins.
+- Phases: lobby, countdown, fighting, round end, match end.
+
+### Rematch
+
+After the match end screen, both players press READY on their phones, or the host presses REMATCH on the desktop. The match then restarts with scores reset.
+
+---
+
+## 5. Mobile controller
+
+Landscape-oriented, designed for phones (not a squeezed desktop page).
+
+- LEFT: Left, Right, Jump, Crouch.
+- RIGHT: Light, Heavy, Special, Block.
+- Also: name field and READY button before the match, player identity (P1/P2 and color), connection status, own health and meter.
+- Use Pointer Events with multitouch, pointer capture, and `pointercancel` handling. Releasing or leaving a button must always clear its state.
+- Prevent scrolling, pinch-zoom, text selection, and browser gestures during play.
+- Large touch targets, high contrast, immediate pressed-state feedback.
+- Portrait mode shows a "rotate your phone" overlay.
+- Request the Screen Wake Lock API. Handle unsupported browsers gracefully.
+- Do not assume iOS Safari supports vibration, orientation lock, or fullscreen. Haptics are optional and never required.
+- Controller stays responsive under latency: show pressed state locally and do not wait for the server to update the button.
+
+---
+
+## 6. Visual direction
+
+Premium dark fantasy. Charcoal and black surfaces, deep blue and violet accents, controlled lighting, strong typography, sharp minimal HUD. Prefer flat dark surfaces with one or two accent colors. Avoid generic dashboard styling, heavy gradients, and unnecessary animation.
+
+Main menu (all buttons must work):
+
+- PLAY opens the room selection screen.
+- CREATE ROOM creates a room.
+- JOIN ROOM opens room-code entry.
+- HOW TO PLAY explains the controller and the rules.
+- SETTINGS contains exactly: screen shake on/off, hitbox debug on/off, ping display on/off, and sound effects volume (using simple synthesized WebAudio sounds, no audio files required). Settings persist in localStorage.
+
+HUD: both health bars, player names, special meters, round score, match timer, connection indicators, room code (in lobby).
+Effects (restrained): attack flashes, hit effects, screen shake, damage numbers, victory transition.
+
+---
+
+## 7. Rendering
+
+HTML5 Canvas with requestAnimationFrame. Rendering never decides gameplay outcomes. Draw fighters, animation states, health bars, arena background, camera, and screen effects. Use original procedural placeholder graphics, structured so sprite sheets can be added later. Provide an optional hitbox debug overlay.
+
+---
+
+## 8. Suggested structure
+
+```
+shadowbound/
+├── .github/copilot-instructions.md
+├── docs/SPEC.md
+├── PROGRESS.md
+├── server/        index.js, socket.js, rooms.js, gameManager.js, simulation.js, combat.js
+├── shared/        config.js, constants.js
+├── public/        index.html, controller.html, css/, js/, assets/
+├── tests/         multiplayer-bots.js, combat.test.js
+├── package.json, .gitignore, README.md, .env.example
+```
+
+Create files only when they serve a purpose. Do not create empty placeholder files.
+
+---
+
+## 9. Automated testing
+
+`tests/multiplayer-bots.js` starts in Milestone 1 and grows with every milestone. It uses two (and a third) independent `socket.io-client` bots with real assertions. It must fail when behavior is wrong and never just print SUCCESS.
+
+Coverage by the end: create room, join both bots, independent identities, third bot rejected with `ROOM_FULL`, movement updates, invalid and rate-limited input rejected, attacks and health changes, blocking, cooldown enforcement, special meter, full match with winner, draw handling, heartbeat timeout clearing held inputs, controller disconnect and reconnect with token, host disconnect pause and resume, and the server staying alive throughout.
+
+`tests/combat.test.js` covers damage, blocking, meter, and round rules directly.
+
+Manual device checklist (document it, and mark each item as performed or not performed):
+
+- Laptop shows the game.
+- Android phone 1 controls Player 1 and phone 2 controls Player 2.
+- The phones are on different networks.
+- Touch controls, landscape layout, and wake lock work.
+- Reconnection works.
+- Gameplay stays responsive under ordinary network conditions.
+
+Keep automated results clearly separate from manual tests that have not been done.
+
+---
+
+## 10. Deployment and domain
+
+- Provide a production start command, `.env.example`, dynamic `PORT`, HTTPS-compatible Socket.IO, production CORS, error handling, logging, and deployment docs.
+- Research hosts that support persistent Node.js and WebSockets. Render's free tier may sleep after inactivity and have cold starts. That is acceptable for the prototype if documented. Do not claim free hosting suits uninterrupted competitive play. Compare alternatives if needed.
+- After choosing a host, give exact DNS instructions: record type, host/name, target/value, TTL, A versus CNAME, HTTPS setup, and how to verify propagation. Do not invent DNS targets.
+- Do not claim the domain is connected unless verified.
+
+---
+
+## 11. Milestones
+
+Each milestone ends with the report and approval stop described in the instructions file.
+
+**Milestone 1: Backend, rooms, and desktop lobby**
+Project init, Express, Socket.IO, room creation and joining, room codes, session tokens, validation and rate limits, desktop lobby with room code and QR code, minimal controller join page, `PROGRESS.md`, and the first version of `tests/multiplayer-bots.js`.
+Acceptance: the desktop shows a code and QR code. Two bots join one room with different identities, a third is rejected, and the bot test passes with real assertions.
+
+**Milestone 2: Mobile controllers**
+Full controller UI, name entry, touch controls, input events, heartbeat, reconnection with token, wake lock, rotate overlay.
+Acceptance: two controllers send validated inputs to one room. A stuck input clears after heartbeat loss. A reconnecting phone reclaims its slot. Bot test extended and passing.
+
+**Milestone 3: Arena, simulation, and rendering**
+60 tps movement simulation, snapshots, canvas arena, two fighters, animation states, HUD, interpolation, host disconnect pause and resume.
+Acceptance: two controllers move their fighters and both appear on the desktop. Host disconnect pauses and resumes correctly. Bot test extended and passing.
+
+**Milestone 4: Combat and match flow**
+Hitboxes, hurtboxes, attacks, blocking, damage, cooldowns, meter, knockback, rounds, draws, sudden death, ready and rematch flow.
+Acceptance: two bots complete a full match with verified damage, blocking, cooldowns, meter, winner, and rematch.
+
+**Milestone 5: Menu, settings, and polish**
+Main menu, how to play, settings, visual effects, transitions, improved procedural graphics, responsive layouts.
+Acceptance: every visible button and setting works.
+
+**Milestone 6: Hardening and deployment**
+Security review, performance review, full automated suite, production config, deployment guide, DNS guide, manual device checklist.
+Acceptance: automated tests pass and the deployment procedure is documented.
+
+---
+
+## 12. Definition of done
+
+Mark an item complete only when verified.
+
+- [ ] Desktop can create a room with a unique code and QR code
+- [ ] Player 1 and Player 2 join from separate phones with independent identities
+- [ ] A third join is rejected
+- [ ] Both controllers work independently and both fighters appear on the desktop
+- [ ] Movement synchronizes correctly
+- [ ] Combat is server-authoritative; attacks, blocking, and cooldowns work
+- [ ] Special meter and health update correctly
+- [ ] Best-of-three, draws, and sudden death work
+- [ ] Winner is determined correctly and rematch works
+- [ ] Phone and host disconnects and reconnects are handled
+- [ ] Held inputs clear after heartbeat loss
+- [ ] Automated multiplayer tests pass
+- [ ] Mobile interfaces are usable
+- [ ] Production configuration is prepared
+- [ ] Deployment and domain instructions are documented
+- [ ] No known critical errors remain

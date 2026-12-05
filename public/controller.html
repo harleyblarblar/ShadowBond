@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>ShadowBound Controller</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="controller-page">
+  <div id="rotateOverlay" class="rotate-overlay" aria-live="polite">
+    <strong>Rotate your phone</strong>
+  </div>
+
+  <main class="controller-shell">
+    <header class="controller-header">
+      <div>
+        <p class="eyebrow">SHADOWBOUND</p>
+        <strong id="identity">CONTROLLER</strong>
+      </div>
+      <div id="connectionStatus" class="connection-status">OFFLINE</div>
+    </header>
+
+    <section id="joinPanel" class="join-panel">
+      <label for="roomCodeInput">ROOM CODE</label>
+      <input id="roomCodeInput" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <label for="nameInput">FIGHTER NAME</label>
+      <input id="nameInput" maxlength="12" autocomplete="nickname">
+      <button id="joinButton" class="primary-button" type="button">JOIN</button>
+      <p id="joinError" class="error" role="alert"></p>
+    </section>
+
+    <section id="controlPanel" class="control-panel" hidden>
+      <div class="vitals">
+        <span id="playerName"></span>
+        <span id="healthText">HP 1000</span>
+      </div>
+      <button id="readyButton" class="ready-button" type="button">READY</button>
+      <div class="touch-grid">
+        <div class="touch-side">
+          <button class="touch-button" data-input="left">LEFT</button>
+          <button class="touch-button" data-input="jump">JUMP</button>
+          <button class="touch-button" data-input="right">RIGHT</button>
+          <button class="touch-button" data-input="crouch">CROUCH</button>
+        </div>
+        <div class="touch-side">
+          <button class="touch-button" data-input="block">BLOCK</button>
+          <button class="touch-button" data-input="light">LIGHT</button>
+          <button class="touch-button" data-input="heavy">HEAVY</button>
+          <button class="touch-button" data-input="special">SPECIAL</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/controller.js"></script>
+</body>
+</html>

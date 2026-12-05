@@ -1,0 +1,77 @@
+const path = require("path");
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+const QRCode = require("qrcode");
+const config = require("../shared/config");
+const RoomManager = require("./rooms");
+const setupSocket = require("./socket");
+
+function createServer() {
+  const app = express();
+  const server = http.createServer(app);
+  const allowedOrigins = config.server.allowedOrigins.length
+    ? config.server.allowedOrigins
+    : true;
+  const io = new Server(server, {
+    maxHttpBufferSize: config.networking.maxHttpBufferSize,
+    cors: {
+      origin: allowedOrigins,
+      methods: ["GET", "POST"]
+    }
+  });
+  const roomManager = new RoomManager();
+  setupSocket(io, roomManager);
+
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "1kb" }));
+  app.use(express.static(path.join(__dirname, "..", "public")));
+
+  app.get("/controller", (req, res) => {
+    res.sendFile(path.join(__dirname, "..", "public", "controller.html"));
+  });
+
+  app.get("/room/:code/qr.png", async (req, res, next) => {
+    try {
+      const code = roomManager.normalizeCode(req.params.code);
+      const room = roomManager.getRoom(code);
+      if (!room) {
+        res.status(404).send("Room not found");
+        return;
+      }
+      const protocol = req.get("x-forwarded-proto") || req.protocol;
+      const host = req.get("x-forwarded-host") || req.get("host");
+      const baseUrl = config.server.publicBaseUrl || `${protocol}://${host}`;
+      const controllerUrl = `${baseUrl.replace(/\/$/, "")}/controller?room=${encodeURIComponent(code)}`;
+      res.type("png");
+      res.send(await QRCode.toBuffer(controllerUrl, {
+        width: 320,
+        margin: 2,
+        errorCorrectionLevel: "M"
+      }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.use((error, req, res, next) => {
+    console.error(error);
+    res.status(500).json({ error: "INTERNAL_ERROR" });
+  });
+
+  return { app, server, io, roomManager };
+}
+
+function startServer(port = config.server.port) {
+  const { server } = createServer();
+  server.listen(port, () => {
+    console.log(`ShadowBound listening on port ${server.address().port}`);
+  });
+  return server;
+}
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { createServer, startServer };

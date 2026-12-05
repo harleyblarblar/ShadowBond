@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShadowBound</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="host-page">
+  <main class="host-shell">
+    <header class="brand">
+      <span class="brand-mark"></span>
+      <h1>SHADOWBOUND</h1>
+    </header>
+
+    <section id="lobbyEmpty" class="lobby-card lobby-empty">
+      <p class="eyebrow">LOCAL ARENA</p>
+      <h2>Create a fight room</h2>
+      <button id="createRoom" class="primary-button" type="button">CREATE ROOM</button>
+      <p id="hostError" class="error" role="alert"></p>
+    </section>
+
+    <section id="lobbyRoom" class="lobby-card room-panel" hidden>
+      <div class="room-details">
+        <p class="eyebrow">ROOM CODE</p>
+        <strong id="roomCode" class="room-code"></strong>
+        <p class="join-url">Scan to join</p>
+        <div class="player-list" id="playerList"></div>
+      </div>
+      <div class="qr-card">
+        <img id="roomQr" alt="QR code for joining the room">
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/host.js"></script>
+</body>
+</html>
