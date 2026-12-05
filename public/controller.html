@@ -35,6 +35,7 @@
     <header class="controller-header">
       <strong id="identity">CONTROLLER</strong>
       <span id="connectionStatus" class="connection-status">OFFLINE</span>
+      <span class="controller-room-code">ROOM <b id="roomCodeText">-----</b></span>
       <span id="healthText" class="top-vital">HP 1000</span>
       <span id="meterText" class="top-vital">METER 0</span>
     </header>
@@ -54,18 +55,20 @@
     </section>
 
     <div id="lobbyOverlay" class="lobby-overlay" role="dialog" aria-label="Match lobby">
+      <div id="lobbyStatus" class="lobby-status" role="status" aria-live="polite"></div>
       <section class="lobby-preview" aria-label="Lobby hero and practice">
-        <button id="heroCard" class="lobby-hero-card" type="button" aria-label="Play a lobby hero emote">
-          <canvas id="lobbyHeroCanvas" width="220" height="250" aria-hidden="true"></canvas>
+        <button id="heroCard" class="lobby-hero-card" type="button" aria-label="Tap your hero to pose">
+          <canvas id="lobbyHeroCanvas" width="470" height="400" aria-hidden="true"></canvas>
           <span id="lobbyPlayerName" class="lobby-player-name"></span>
           <span id="lobbyHeroName" class="lobby-hero-name"></span>
           <span id="lobbyHeroTagline" class="lobby-hero-tagline"></span>
-          <span id="lobbyEmoteHint" class="lobby-emote-hint">TAP · VICTORY</span>
+          <span id="lobbyPoseHint" class="lobby-pose-hint">Tap your hero to pose</span>
+          <span id="practiceHint" class="practice-hint">Try your controls</span>
         </button>
-        <button id="readyButton" class="ready-button" type="button">READY</button>
         <div id="lobbyFeedback" class="lobby-feedback" role="status" aria-live="polite"></div>
-        <aside id="lobbyRoster" class="lobby-roster" aria-label="Other players"></aside>
+        <button id="readyButton" class="ready-button" type="button">READY</button>
       </section>
+      <aside id="lobbyRoster" class="lobby-roster" aria-label="Player roster"></aside>
     </div>
   </main>
 

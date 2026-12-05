@@ -147,3 +147,36 @@ Status: Implemented; automated checks passed, manual device checks remain unveri
 
 ### Next
 Stop for approval before Milestone 4.
+
+## Controller lobby polish
+
+Status: Implemented; browser-emulated visual and interaction checks passed
+
+### Done
+- Reworked the landscape controller lobby around a larger, centered hero card with player-colored name, hero name/tagline, wide READY/CANCEL READY control, waiting status, and four-slot roster.
+- Added the room code to the controller top bar and kept HP/METER hidden outside a match.
+- Improved hero framing and added an accent glow, floor line, and subtle lobby particles; particle motion stops when reduced motion is requested.
+- Kept action controls at least 56 CSS pixels and 16 pixels from viewport edges, including safe-area spacing.
+- Clarified pose and practice hints, with local practice feedback and no gameplay input events sent while in the lobby.
+- Prioritized held block/crouch/movement poses over temporary practice attack poses where appropriate.
+
+### Verification
+- `npm test`: passed (`Multiplayer bot assertions passed`).
+- `node --check public/js/controller.js`: passed.
+- `git diff --check`: passed.
+- Playwright screenshots captured at 640×360, 844×390, and 932×430 landscape, plus 360×640 portrait. Landscape layouts had no document overflow or overlap; the hero panel measured 38% of viewport width and 69–73% of viewport height. The portrait rotate overlay appeared with no overflow.
+- At all three landscape sizes, action targets measured 56–72 CSS pixels with at least 16 pixels of viewport-edge clearance. HP/METER was hidden in the lobby.
+- Sampled 1,125 hero renders (five heroes, nine lobby poses, five animation times, five progress values); no clipping was detected. The sampled artwork stayed between y=19 and y=371 on the 400-pixel canvas, with feet at y=352.
+- Browser interaction checks covered local Light, Heavy, Special, Block, crouch, jump, and walk feedback; no `input:state` or `input:action` events were emitted. The practice hint faded after use, and the hero pose hint returned to idle copy after the pose.
+- With reduced motion emulated, the lobby-atmosphere canvas rendered identically at simulated times 0 and 10 seconds.
+
+### Manual tests still unverified
+- Physical Android/iOS device layout, real safe-area insets, touch feel, and rotation.
+- Fullscreen behavior on installed mobile browsers; the browser's automatic Fullscreen API attempt still requires a user gesture.
+- Visual behavior on older mobile GPUs and browsers.
+
+### Known Issues
+- The controller's existing automatic Fullscreen API attempt can be rejected by browsers that require a user gesture; fullscreen cannot be forced like F11.
+
+### Next
+Stop for approval before Milestone 4.

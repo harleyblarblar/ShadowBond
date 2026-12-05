@@ -8,16 +8,19 @@ const joinButton = document.querySelector("#joinButton");
 const joinError = document.querySelector("#joinError");
 const identity = document.querySelector("#identity");
 const connectionStatus = document.querySelector("#connectionStatus");
+const roomCodeText = document.querySelector("#roomCodeText");
 const healthText = document.querySelector("#healthText");
 const meterText = document.querySelector("#meterText");
 const lobbyPlayerName = document.querySelector("#lobbyPlayerName");
 const lobbyHeroName = document.querySelector("#lobbyHeroName");
 const lobbyHeroTagline = document.querySelector("#lobbyHeroTagline");
+const lobbyStatusLine = document.querySelector("#lobbyStatus");
 const lobbyOverlay = document.querySelector("#lobbyOverlay");
 const readyButton = document.querySelector("#readyButton");
 const heroCard = document.querySelector("#heroCard");
 const lobbyHeroContext = document.querySelector("#lobbyHeroCanvas").getContext("2d");
-const lobbyEmoteHint = document.querySelector("#lobbyEmoteHint");
+const lobbyPoseHint = document.querySelector("#lobbyPoseHint");
+const practiceHint = document.querySelector("#practiceHint");
 const lobbyFeedback = document.querySelector("#lobbyFeedback");
 const lobbyRoster = document.querySelector("#lobbyRoster");
 const leftZone = document.querySelector("#leftZone");
@@ -56,16 +59,27 @@ let upwardFlicked = false;
 let latestRoomStatus = null;
 let practiceState = "";
 let practiceStateUntil = 0;
+let lobbyPoseHintUntil = 0;
+let lobbyPoseResetTimer = 0;
 let practiceDurationMs = controllerConfig.practiceActionDurationMs;
 let nextLobbyEmoteIndex = 0;
+const lobbyParticles = Array.from({ length: 14 }, (_, index) => ({
+  x: (index * 71 + 23) % 450 + 10,
+  y: (index * 97 + 31) % 340 + 12,
+  speed: 4 + (index % 4) * 2,
+  radius: 1 + (index % 3) * 0.45,
+  phase: index * 0.7
+}));
 
 function updateLobbyIdentity() {
-  const playerName = nameInput.value.trim() || `Player ${joinedSlot}`;
+  const playerName = nameInput.value || `Player ${joinedSlot}`;
   const info = heroInfo[selectedHeroId];
   lobbyPlayerName.textContent = playerName;
+  lobbyPlayerName.style.color = fighterColors[joinedSlot - 1];
   lobbyHeroName.textContent = info.name;
+  lobbyHeroName.style.color = info.accent;
   lobbyHeroTagline.textContent = info.tagline;
-  lobbyEmoteHint.textContent = `TAP · ${lobbyEmotes[nextLobbyEmoteIndex].toUpperCase()}`;
+  lobbyPoseHint.textContent = "Tap your hero to pose";
 }
 
 function renderHeroPicker() {
@@ -144,36 +158,79 @@ function sendAction(action) {
 
 function renderLobbyRoster(players) {
   lobbyRoster.replaceChildren();
-  for (const player of players) {
-    if (player.slot === joinedSlot) continue;
+  const bySlot = new Map(players.map((player) => [player.slot, player]));
+  for (let slot = 1; slot <= 4; slot += 1) {
+    const player = bySlot.get(slot);
     const item = document.createElement("div");
     item.className = "lobby-roster-player";
-    const icon = document.createElement("canvas");
-    icon.width = 64;
-    icon.height = 64;
-    icon.setAttribute("aria-hidden", "true");
-    const context = icon.getContext("2d");
-    context.scale(0.25, 0.25);
-    window.Heroes.draw(context, player.heroId, {
-      x: 128,
-      y: 240,
-      facing: 1,
-      state: "idle",
-      t: 0,
-      p: 0,
-      ring: fighterColors[player.slot - 1]
-    });
-    const identity = document.createElement("span");
-    identity.textContent = `P${player.slot} · ${player.name}`;
+    const number = document.createElement("strong");
+    number.className = "lobby-roster-number";
+    number.textContent = `P${slot}`;
+    let icon;
+    if (player) {
+      icon = document.createElement("canvas");
+      icon.width = 64;
+      icon.height = 64;
+      icon.setAttribute("aria-hidden", "true");
+      const context = icon.getContext("2d");
+      context.scale(0.25, 0.25);
+      window.Heroes.draw(context, player.heroId, {
+        x: 128,
+        y: 240,
+        facing: 1,
+        state: "idle",
+        t: 0,
+        p: 0,
+        ring: fighterColors[slot - 1]
+      });
+    } else {
+      icon = document.createElement("span");
+      icon.className = "lobby-roster-empty-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "·";
+    }
     const status = document.createElement("small");
-    status.textContent = !player.connected
-      ? "OFFLINE"
-      : player.ready
-        ? "READY"
-        : "WAITING";
-    item.append(icon, identity, status);
+    status.textContent = !player ? "Empty" : player.connected && player.ready ? "Ready" : "Waiting";
+    item.setAttribute("aria-label", `P${slot}: ${status.textContent}`);
+    item.append(number, icon, status);
     lobbyRoster.append(item);
   }
+}
+
+function updateLobbyStatus(status) {
+  const players = status.players || [];
+  const bySlot = new Map(players.map((player) => [player.slot, player]));
+  const allReady = players.length >= 2
+    && players.every((player) => player.connected && player.ready);
+  if (status.phase === "countdown" || allReady) {
+    lobbyStatusLine.textContent = "Starting soon";
+    return;
+  }
+
+  const waitingSlots = players
+    .filter((player) => !player.connected || !player.ready)
+    .map((player) => player.slot);
+  if (players.length < 2) {
+    const nextSlot = [1, 2, 3, 4].find((slot) => !bySlot.has(slot));
+    if (nextSlot) waitingSlots.push(nextSlot);
+  }
+  const uniqueSlots = [...new Set(waitingSlots)];
+  lobbyStatusLine.textContent = uniqueSlots.length
+    ? `Waiting for ${uniqueSlots.map((slot) => `P${slot}`).join(", ")}`
+    : "Starting soon";
+}
+
+function dismissPracticeHint() {
+  controlPanel.classList.add("practice-started");
+}
+
+function resetLobbyPoseHint() {
+  if (performance.now() < lobbyPoseHintUntil) return;
+  lobbyPoseHintUntil = 0;
+  if (performance.now() >= practiceStateUntil) practiceState = "";
+  lobbyPoseHint.textContent = "Tap your hero to pose";
+  window.clearTimeout(lobbyPoseResetTimer);
+  lobbyPoseResetTimer = 0;
 }
 
 function joinRoom() {
@@ -205,9 +262,11 @@ function joinRoom() {
     controlPanel.hidden = false;
     identity.textContent = `P${joinedSlot}`;
     identity.style.color = ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"][joinedSlot - 1];
+    roomCodeText.textContent = roomCode;
     updateLobbyIdentity();
     lobbyOverlay.hidden = false;
     controlPanel.classList.add("is-lobby");
+    controlPanel.classList.remove("is-match");
     requestWakeLock();
   };
   socket.emit("player:join", { roomCode, name, heroId, sessionToken }, (response) => handleJoin(response, true));
@@ -223,6 +282,7 @@ readyButton.addEventListener("click", () => {
   ready = !ready;
   readyButton.classList.toggle("ready", ready);
   readyButton.textContent = ready ? "CANCEL READY" : "READY";
+  readyButton.setAttribute("aria-pressed", String(ready));
   socket.emit("player:ready", { ready });
 });
 
@@ -244,16 +304,21 @@ socket.on("room:status", (status) => {
   const previousPhase = latestRoomStatus?.phase;
   latestRoomStatus = status;
   renderLobbyRoster(status.players);
+  updateLobbyStatus(status);
   if (status.phase !== "lobby") {
     if (previousPhase === "lobby") clearAllInputs();
     lobbyOverlay.hidden = true;
-    controlPanel.classList.remove("is-lobby");
+  } else {
+    lobbyOverlay.hidden = false;
   }
+  controlPanel.classList.toggle("is-lobby", status.phase === "lobby");
+  controlPanel.classList.toggle("is-match", status.phase === "fighting");
   const player = status.players.find((item) => item.slot === joinedSlot);
   if (player) {
     ready = player.ready;
     readyButton.classList.toggle("ready", ready);
     readyButton.textContent = ready ? "CANCEL READY" : "READY";
+    readyButton.setAttribute("aria-pressed", String(ready));
     if (heroIds.includes(player.heroId) && player.heroId !== selectedHeroId) {
       selectedHeroId = player.heroId;
       localStorage.setItem("shadowbound-hero-id", selectedHeroId);
@@ -267,6 +332,8 @@ socket.on("state:snapshot", (snapshot) => {
   const previousPhase = latestRoomStatus?.phase;
   latestRoomStatus = { ...(latestRoomStatus || {}), phase: snapshot.phase };
   if (previousPhase === "lobby" && snapshot.phase !== "lobby") clearAllInputs();
+  controlPanel.classList.toggle("is-lobby", snapshot.phase === "lobby");
+  controlPanel.classList.toggle("is-match", snapshot.phase === "fighting");
   if (!snapshot.fighters || !joinedSlot) return;
   const fighter = snapshot.fighters[joinedSlot - 1];
   if (!fighter) return;
@@ -279,10 +346,14 @@ heroCard.addEventListener("click", () => {
   if (latestRoomStatus?.phase !== "lobby" || !socket.connected) return;
   const emote = lobbyEmotes[nextLobbyEmoteIndex];
   nextLobbyEmoteIndex = (nextLobbyEmoteIndex + 1) % lobbyEmotes.length;
-  lobbyEmoteHint.textContent = `TAP · ${lobbyEmotes[nextLobbyEmoteIndex].toUpperCase()}`;
   practiceState = emote;
   practiceDurationMs = window.SHADOWBOUND_CONFIG.lobby.emoteDurationMs;
   practiceStateUntil = performance.now() + practiceDurationMs;
+  lobbyPoseHint.textContent = `POSE · ${emote.toUpperCase()}`;
+  lobbyPoseHintUntil = practiceStateUntil;
+  window.clearTimeout(lobbyPoseResetTimer);
+  lobbyPoseResetTimer = window.setTimeout(resetLobbyPoseHint, practiceDurationMs);
+  dismissPracticeHint();
   socket.emit("lobby:emote", { emote }, (response) => {
     if (response?.error?.code === "RATE_LIMITED") {
       lobbyFeedback.textContent = "One emote per second.";
@@ -295,11 +366,12 @@ heroCard.addEventListener("click", () => {
 });
 
 function practiceHeroState(now) {
-  if (practiceState && now < practiceStateUntil) return practiceState;
-  practiceState = "";
   if (joystickDirections.block) return "block";
+  if (practiceState === "jump" && now < practiceStateUntil) return "jump";
   if (joystickDirections.crouch) return "crouch";
   if (joystickDirections.left || joystickDirections.right) return "walk";
+  if (practiceState && now < practiceStateUntil) return practiceState;
+  practiceState = "";
   return "idle";
 }
 
@@ -309,20 +381,56 @@ function renderPracticeHero(now) {
     const progress = practiceState
       ? Math.max(0, Math.min(1, 1 - (practiceStateUntil - now) / Math.max(1, practiceDurationMs)))
       : 0;
-    lobbyHeroContext.clearRect(0, 0, 220, 250);
+    if (lobbyPoseHintUntil && now >= lobbyPoseHintUntil) {
+      resetLobbyPoseHint();
+    }
+    lobbyHeroContext.clearRect(0, 0, 470, 400);
+    drawLobbyAtmosphere(lobbyHeroContext, now);
+    lobbyHeroContext.save();
+    lobbyHeroContext.translate(235, 352);
+    lobbyHeroContext.scale(0.87, 0.87);
     window.Heroes.draw(lobbyHeroContext, selectedHeroId, {
-      x: 110,
-      y: 238,
+      x: 0,
+      y: 0,
       facing: 1,
       state,
       t: prefersReducedMotion.matches ? 0 : now / 1000,
       p: prefersReducedMotion.matches ? 0 : progress,
       ring: fighterColors[joinedSlot - 1]
     });
+    lobbyHeroContext.restore();
   }
   requestAnimationFrame(renderPracticeHero);
 }
 requestAnimationFrame(renderPracticeHero);
+
+function drawLobbyAtmosphere(context, now) {
+  const accent = window.Heroes.info(selectedHeroId).accent;
+  const time = prefersReducedMotion.matches ? 0 : now / 1000;
+  const glow = context.createRadialGradient(235, 194, 8, 235, 194, 194);
+  glow.addColorStop(0, `${accent}30`);
+  glow.addColorStop(1, `${accent}00`);
+  context.fillStyle = glow;
+  context.fillRect(0, 0, 470, 400);
+
+  context.fillStyle = accent;
+  for (const particle of lobbyParticles) {
+    const x = ((particle.x - 10 + time * particle.speed) % 450) + 10;
+    const y = particle.y + (prefersReducedMotion.matches ? 0 : Math.sin(time + particle.phase) * 4);
+    context.globalAlpha = 0.16;
+    context.beginPath();
+    context.arc(x, y, particle.radius, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.globalAlpha = 0.42;
+  context.strokeStyle = fighterColors[joinedSlot - 1];
+  context.lineWidth = 1.5;
+  context.beginPath();
+  context.moveTo(24, 352);
+  context.lineTo(446, 352);
+  context.stroke();
+  context.globalAlpha = 1;
+}
 
 socket.on("error:notice", (notice) => {
   if (!joinScreen.hidden) joinError.textContent = `${notice.code}: ${notice.message}`;
@@ -333,6 +441,22 @@ function axisDirection(previous, value, positive) {
   const exit = Math.max(0, enter - controllerConfig.joystickHysteresis);
   if (previous) return (positive ? value : -value) > exit;
   return (positive ? value : -value) > enter;
+}
+
+function startJoystick(event) {
+  if (activeJoystickPointer !== null || event.pointerType === "mouse" && event.button !== 0) return;
+  if (event.clientX >= window.innerWidth / 2) return;
+  event.preventDefault();
+  dismissPracticeHint();
+  activeJoystickPointer = event.pointerId;
+  joystickCenter = { x: event.clientX, y: event.clientY };
+  joystick.style.left = `${event.clientX}px`;
+  joystick.style.top = `${event.clientY}px`;
+  joystick.hidden = false;
+  joystickHint.hidden = true;
+  joystick.setPointerCapture(event.pointerId);
+  joystickKnob.style.transform = "translate(-50%, -50%)";
+  upwardFlicked = false;
 }
 
 function updateJoystick(event) {
@@ -386,19 +510,9 @@ function clearJoystick(event) {
   if (changed) sendHeldState();
 }
 
-leftZone.addEventListener("pointerdown", (event) => {
-  if (activeJoystickPointer !== null || event.pointerType === "mouse" && event.button !== 0) return;
-  if (event.clientX >= window.innerWidth / 2) return;
-  event.preventDefault();
-  activeJoystickPointer = event.pointerId;
-  joystickCenter = { x: event.clientX, y: event.clientY };
-  joystick.style.left = `${event.clientX}px`;
-  joystick.style.top = `${event.clientY}px`;
-  joystick.hidden = false;
-  joystickHint.hidden = true;
-  joystick.setPointerCapture(event.pointerId);
-  joystickKnob.style.transform = "translate(-50%, -50%)";
-  upwardFlicked = false;
+leftZone.addEventListener("pointerdown", startJoystick);
+heroCard.addEventListener("pointerdown", (event) => {
+  if (event.clientX < window.innerWidth / 2) startJoystick(event);
 });
 
 joystick.addEventListener("pointermove", updateJoystick);
@@ -417,6 +531,7 @@ for (const button of document.querySelectorAll(".action-button")) {
 
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
+    dismissPracticeHint();
     button.setPointerCapture?.(event.pointerId);
     button.classList.add("pressed");
     if (action === "block") {
