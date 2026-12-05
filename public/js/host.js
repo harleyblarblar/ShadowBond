@@ -7,10 +7,15 @@ const roomCode = document.querySelector("#roomCode");
 const roomQr = document.querySelector("#roomQr");
 const playerList = document.querySelector("#playerList");
 const hostError = document.querySelector("#hostError");
+const lobbyMessage = document.querySelector("#lobbyMessage");
+const lobbyError = document.querySelector("#lobbyError");
+const startButton = document.querySelector("#startMatch");
 const arenaRoomCode = document.querySelector("#arenaRoomCode");
 const arenaRenderer = window.shadowBoundArena;
 
 const hostSessionKey = "shadowbound-host";
+let latestRoomStatus = null;
+let startPending = false;
 
 function restoreHost() {
   try {
@@ -50,24 +55,56 @@ createButton.addEventListener("click", () => {
   });
 });
 
+function updateStartControl(status) {
+  const players = status.players;
+  const allReady = players.length >= 2 && players.every((player) => player.connected && player.ready);
+  startButton.disabled = startPending || status.phase !== "lobby" || !allReady;
+
+  if (startPending) {
+    lobbyMessage.textContent = "Starting match...";
+  } else if (players.length === 0) {
+    lobbyMessage.textContent = "Waiting for players to join.";
+  } else if (players.length < 2) {
+    lobbyMessage.textContent = "At least two players must join before the match can start.";
+  } else if (!allReady) {
+    lobbyMessage.textContent = "Waiting for every connected player to be READY.";
+  } else {
+    lobbyMessage.textContent = "All players are READY. Start the match when you're ready.";
+  }
+}
+
+startButton.addEventListener("click", () => {
+  if (!latestRoomStatus || startButton.disabled) return;
+  startPending = true;
+  lobbyError.textContent = "";
+  updateStartControl(latestRoomStatus);
+  socket.emit("host:start", (response) => {
+    startPending = false;
+    if (!response || response.error) {
+      lobbyError.textContent = response?.error?.message || "Could not start the match";
+    }
+    if (latestRoomStatus) updateStartControl(latestRoomStatus);
+  });
+});
+
 socket.on("room:status", (status) => {
+  latestRoomStatus = status;
   arenaRenderer.setPlayers(status.players);
   playerList.replaceChildren();
-  for (let slot = 1; slot <= status.maxPlayers; slot += 1) {
-    const player = status.players.find((item) => item.slot === slot);
+  playerList.hidden = status.players.length === 0;
+  for (const player of status.players) {
     const chip = document.createElement("div");
-    chip.className = `player-chip p${slot}`;
+    chip.className = `player-chip p${player.slot}`;
     const label = document.createElement("span");
-    label.textContent = `P${slot}`;
+    label.textContent = `P${player.slot}`;
     const name = document.createElement("strong");
-    name.textContent = player ? player.name : "Waiting...";
+    name.textContent = player.name;
     const state = document.createElement("small");
-    state.textContent = player
-      ? `${player.connected ? "Connected" : "Disconnected — grace period"}${player.ready ? " - Ready" : ""}`
-      : "Open slot";
+    state.textContent = `${player.connected ? "Connected" : "Disconnected — grace period"}${player.ready ? " - Ready" : ""}`;
     chip.append(label, name, state);
     playerList.appendChild(chip);
   }
+  updateStartControl(status);
 
   if (status.phase !== "lobby") {
     lobbyRoom.hidden = true;

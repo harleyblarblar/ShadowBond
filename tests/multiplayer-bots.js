@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { io: createClient } = require("socket.io-client");
 const { createServer } = require("../server");
 const config = require("../shared/config");
+const { HERO_IDS } = require("../shared/constants");
 
 function waitForSnapshot(socket, predicate, timeoutMs = 3000) {
   return new Promise((resolve, reject) => {
@@ -18,6 +19,22 @@ function waitForSnapshot(socket, predicate, timeoutMs = 3000) {
       resolve(snapshot);
     };
     socket.on("state:snapshot", onSnapshot);
+  });
+}
+
+function waitForRoomStatus(socket, predicate, timeoutMs = 3000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off("room:status", onStatus);
+      reject(new Error("Timed out waiting for room status"));
+    }, timeoutMs);
+    const onStatus = (status) => {
+      if (!predicate(status)) return;
+      clearTimeout(timer);
+      socket.off("room:status", onStatus);
+      resolve(status);
+    };
+    socket.on("room:status", onStatus);
   });
 }
 
@@ -87,16 +104,28 @@ async function main() {
     assert.match(created.roomCode, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/, "room code format");
     assert.ok(created.hostToken, "host:create must return a host token");
 
+    const emptyRoomStart = await emitAck(host, "host:start");
+    assert.equal(emptyRoomStart.error.code, "NOT_READY", "the host cannot start with fewer than two players");
+
+    const invalidHero = await emitAck(player1, "player:join", {
+      roomCode: created.roomCode,
+      name: "Invalid Hero",
+      heroId: "dragon"
+    });
+    assert.equal(invalidHero.error.code, "INVALID_PAYLOAD", "unknown hero IDs must be rejected");
+
     const join1 = await emitAck(player1, "player:join", {
       roomCode: created.roomCode,
-      name: "Alpha"
+      name: "Alpha",
+      heroId: HERO_IDS[0]
     });
     assert.equal(join1.slot, 1);
     assert.ok(join1.sessionToken);
 
     const join2 = await emitAck(player2, "player:join", {
       roomCode: created.roomCode,
-      name: "Beta"
+      name: "Beta",
+      heroId: HERO_IDS[0]
     });
     assert.equal(join2.slot, 2);
     assert.ok(join2.sessionToken);
@@ -105,19 +134,25 @@ async function main() {
 
     const join3 = await emitAck(third, "player:join", {
       roomCode: created.roomCode,
-      name: "Gamma"
+      name: "Gamma",
+      heroId: HERO_IDS[2]
     });
 
     const join4 = await emitAck(fourth, "player:join", {
       roomCode: created.roomCode,
-      name: "Delta"
+      name: "Delta",
+      heroId: HERO_IDS[3]
     });
     assert.equal(join3.slot, 3);
     assert.equal(join4.slot, 4);
 
+    const unauthorizedStart = await emitAck(player1, "host:start");
+    assert.equal(unauthorizedStart.error.code, "INVALID_SESSION", "only the room host may start the match");
+
     const rejected = await emitAck(fifth, "player:join", {
       roomCode: created.roomCode,
-      name: "Fifth"
+      name: "Fifth",
+      heroId: HERO_IDS[4]
     });
     assert.equal(rejected.error.code, "ROOM_FULL");
 
@@ -133,8 +168,17 @@ async function main() {
     assert.equal(status.players[1].connected, true);
     assert.equal(status.players[0].ready, true);
     assert.equal(status.phase, "lobby", "the match must wait for every joined player to be ready");
+    assert.deepEqual(status.players.map((player) => player.heroId), [
+      HERO_IDS[0],
+      HERO_IDS[0],
+      HERO_IDS[2],
+      HERO_IDS[3]
+    ], "players may choose the same cosmetic hero");
     assert.deepEqual(status.players.map((player) => player.spawn), config.arena.playerSpawns);
     assert.deepEqual(status.platforms, config.arena.platforms);
+    const notReadyStart = await emitAck(host, "host:start");
+    assert.equal(notReadyStart.error.code, "NOT_READY", "the host cannot start until every player is ready");
+    assert.equal(roomManager.getRoom(created.roomCode).game.phase, "lobby");
 
     const resumed = await emitAck(host, "host:resume", {
       roomCode: created.roomCode,
@@ -144,7 +188,8 @@ async function main() {
 
     const missing = await emitAck(third, "player:join", {
       roomCode: "ZZZZZ",
-      name: "Nobody"
+      name: "Nobody",
+      heroId: HERO_IDS[0]
     });
     assert.equal(missing.error.code, "ROOM_NOT_FOUND");
 
@@ -160,13 +205,15 @@ async function main() {
     fourth.disconnect();
     const unavailableDuringGrace = await emitAck(fifth, "player:join", {
       roomCode: created.roomCode,
-      name: "Fifth During Grace"
+      name: "Fifth During Grace",
+      heroId: HERO_IDS[4]
     });
     assert.equal(unavailableDuringGrace.error.code, "ROOM_FULL");
 
     const reclaimDuringGrace = await emitAck(fourthReconnect, "player:join", {
       roomCode: created.roomCode,
       name: "Delta Reclaimed",
+      heroId: HERO_IDS[3],
       sessionToken: join4.sessionToken
     });
     assert.equal(reclaimDuringGrace.slot, 4);
@@ -188,13 +235,15 @@ async function main() {
     const expiredToken = await emitAck(fifth, "player:join", {
       roomCode: created.roomCode,
       name: "Delta Returned",
+      heroId: HERO_IDS[3],
       sessionToken: join4.sessionToken
     });
     assert.equal(expiredToken.error.code, "INVALID_SESSION");
 
     const joinedOpenSlot = await emitAck(fifth, "player:join", {
       roomCode: created.roomCode,
-      name: "Epsilon"
+      name: "Epsilon",
+      heroId: HERO_IDS[4]
     });
     assert.equal(joinedOpenSlot.slot, 4, "next player should take the expired slot");
     assert.equal(roomManager.getRoom(created.roomCode).players[3].spawn.platformId, "upper-right");
@@ -202,6 +251,7 @@ async function main() {
     const rejoined = await emitAck(reconnectPlayer1, "player:join", {
       roomCode: created.roomCode,
       name: "Alpha Reconnected",
+      heroId: HERO_IDS[0],
       sessionToken: join1.sessionToken
     });
     assert.equal(rejoined.slot, 1);
@@ -292,9 +342,22 @@ async function main() {
     assert.equal(rateNotice.code, "RATE_LIMITED");
     await new Promise((resolve) => setTimeout(resolve, 1100));
 
+    const allPlayersReady = waitForRoomStatus(
+      host,
+      (nextStatus) => nextStatus.players.length === 4
+        && nextStatus.players.every((player) => player.connected && player.ready)
+    );
     player2.emit("player:ready", { ready: true });
     third.emit("player:ready", { ready: true });
     fifth.emit("player:ready", { ready: true });
+    await allPlayersReady;
+    assert.equal(
+      roomManager.getRoom(created.roomCode).game.phase,
+      "lobby",
+      "all READY players must wait for the host to start the match"
+    );
+    const startResult = await emitAck(host, "host:start");
+    assert.equal(startResult.ok, true, "the host may start once all joined players are ready");
     const fightingSnapshot = await waitForSnapshot(
       host,
       (snapshot) => snapshot.phase === "fighting"
@@ -304,6 +367,12 @@ async function main() {
       [1, -1, -1, 1],
       "each fighter should face its nearest living enemy"
     );
+    assert.deepEqual(fightingSnapshot.fighters.map((fighter) => fighter.heroId), [
+      HERO_IDS[0],
+      HERO_IDS[0],
+      HERO_IDS[2],
+      HERO_IDS[4]
+    ]);
 
     emitHeld(reconnectPlayer1, 200, { right: true });
     emitHeld(player2, 1, { left: true });
@@ -405,7 +474,8 @@ async function main() {
 
     const lateJoin = await emitAck(lateJoiner, "player:join", {
       roomCode: created.roomCode,
-      name: "Late"
+      name: "Late",
+      heroId: HERO_IDS[0]
     });
     assert.equal(lateJoin.error.code, "MATCH_IN_PROGRESS");
 

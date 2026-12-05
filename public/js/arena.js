@@ -1,6 +1,29 @@
 (() => {
   const config = window.SHADOWBOUND_GAME_CONFIG;
   const colors = config.arena.fighterColors;
+  const heroStates = {
+    idle: "idle",
+    walking: "walk",
+    jumping: "jump",
+    crouching: "crouch",
+    blocking: "block",
+    hit: "hit",
+    light: "light",
+    heavy: "heavy",
+    special: "special",
+    victory: "victory",
+    defeat: "defeat"
+  };
+
+  function heroState(fighter) {
+    if (!fighter.alive) return "defeat";
+    if (fighter.state === "attacking") {
+      return ["light", "heavy", "special"].includes(fighter.attackType)
+        ? fighter.attackType
+        : "idle";
+    }
+    return heroStates[fighter.state] || "idle";
+  }
 
   class ArenaRenderer {
     constructor(canvas, hudElement, phaseElement) {
@@ -160,48 +183,19 @@
       context.fillRect(width - 6, 0, 6, height);
     }
 
-    drawFighter(context, fighter) {
+    drawFighter(context, fighter, now) {
       if (!fighter) return;
-      const color = colors[fighter.slot - 1];
-      const standing = config.game.standingHurtbox;
-      const crouching = config.game.crouchingHurtbox;
-      const height = fighter.state === "crouching" ? crouching.height : standing.height;
-      const width = standing.width;
-      const top = fighter.y - height;
-      const dead = !fighter.alive;
-
-      context.save();
-      context.globalAlpha = dead ? 0.34 : 1;
-      context.fillStyle = "rgba(0, 0, 0, 0.34)";
-      context.beginPath();
-      context.ellipse(fighter.x, fighter.y + 6, width * 0.62, 12, 0, 0, Math.PI * 2);
-      context.fill();
-
-      context.fillStyle = color;
-      context.fillRect(fighter.x - width * 0.31, top + height * 0.34, width * 0.62, height * 0.58);
-      context.fillRect(fighter.x - width * 0.47, top + height * 0.42, width * 0.16, height * 0.34);
-      context.fillRect(fighter.x + width * 0.31, top + height * 0.42, width * 0.16, height * 0.34);
-      context.beginPath();
-      context.arc(fighter.x, top + height * 0.2, width * 0.22, 0, Math.PI * 2);
-      context.fill();
-
-      context.fillStyle = "#10131d";
-      const eyeX = fighter.x + fighter.facing * width * 0.1;
-      context.fillRect(eyeX - 3, top + height * 0.17, 7, 5);
-      context.fillStyle = "rgba(255,255,255,0.7)";
-      context.font = "700 22px system-ui, sans-serif";
-      context.textAlign = "center";
-      context.fillText(`P${fighter.slot}`, fighter.x, top - 18);
-
-      if (fighter.state === "jumping") {
-        context.strokeStyle = color;
-        context.globalAlpha = dead ? 0.25 : 0.5;
-        context.lineWidth = 5;
-        context.beginPath();
-        context.ellipse(fighter.x, fighter.y + 8, width * 0.7, 10, 0, 0, Math.PI * 2);
-        context.stroke();
-      }
-      context.restore();
+      Heroes.draw(context, fighter.heroId, {
+        x: fighter.x,
+        y: fighter.y,
+        facing: fighter.facing,
+        state: heroState(fighter),
+        t: now / 1000,
+        p: Number.isFinite(fighter.attackProgress)
+          ? Math.max(0, Math.min(1, fighter.attackProgress))
+          : 0,
+        ring: colors[fighter.slot - 1]
+      });
     }
 
     render(now) {
@@ -210,7 +204,7 @@
       context.clearRect(0, 0, this.canvas.width, this.canvas.height);
       this.drawBackground(context);
       if (snapshot) {
-        for (const fighter of snapshot.fighters) this.drawFighter(context, fighter);
+        for (const fighter of snapshot.fighters) this.drawFighter(context, fighter, now);
         this.updatePhase(snapshot);
       }
       requestAnimationFrame(this.render);

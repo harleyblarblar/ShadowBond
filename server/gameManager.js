@@ -22,28 +22,26 @@ class GameManager {
 
   addPlayer(room, player) {
     if (!room.game) this.initializeRoom(room);
-    if (!room.game.fighters[player.slot - 1]) {
-      room.game.fighters[player.slot - 1] = createFighter(player);
-    }
+    const fighterIndex = player.slot - 1;
+    if (!room.game.fighters[fighterIndex]) room.game.fighters[fighterIndex] = createFighter(player);
+    else room.game.fighters[fighterIndex].heroId = player.heroId;
   }
 
   removeLobbyPlayer(room, player) {
     if (room.game && room.game.phase === PHASES.LOBBY) {
       room.game.fighters[player.slot - 1] = null;
     }
-    const started = this.checkStart(room);
-    return started;
   }
 
   setReady(room, player, ready) {
     if (room.game.phase !== PHASES.LOBBY) return false;
     player.ready = ready;
-    return this.checkStart(room);
+    return true;
   }
 
-  checkStart(room) {
+  startMatch(room) {
     const joined = room.players.filter(Boolean);
-    if (room.game.phase !== PHASES.LOBBY || joined.length < 2) return false;
+    if (!room.game || room.game.phase !== PHASES.LOBBY || joined.length < 2) return false;
     if (!joined.every((player) => player.connected && player.ready)) return false;
     room.game.phase = PHASES.COUNTDOWN;
     room.game.countdownRemaining = config.game.countdownSeconds;

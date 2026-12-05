@@ -3,6 +3,7 @@ const joinScreen = document.querySelector("#joinPanel");
 const controlPanel = document.querySelector("#controlPanel");
 const roomCodeInput = document.querySelector("#roomCodeInput");
 const nameInput = document.querySelector("#nameInput");
+const heroChoices = document.querySelector("#heroChoices");
 const joinButton = document.querySelector("#joinButton");
 const joinError = document.querySelector("#joinError");
 const identity = document.querySelector("#identity");
@@ -22,6 +23,7 @@ const controllerConfig = window.SHADOWBOUND_CONFIG?.controller || {
   joystickDeadZone: 0.25,
   joystickHysteresis: 0.05
 };
+const heroIds = window.SHADOWBOUND_CONFIG.heroIds;
 
 const params = new URLSearchParams(window.location.search);
 roomCodeInput.value = (params.get("room") || "").toUpperCase();
@@ -29,6 +31,8 @@ nameInput.value = localStorage.getItem("shadowbound-player-name") || "";
 
 let joinedSlot = null;
 let roomCode = "";
+const savedHeroId = localStorage.getItem("shadowbound-hero-id");
+let selectedHeroId = heroIds.includes(savedHeroId) ? savedHeroId : heroIds[0];
 let ready = false;
 let reconnecting = false;
 let sequence = 0;
@@ -37,6 +41,58 @@ let activeJoystickPointer = null;
 let joystickCenter = { x: 0, y: 0 };
 let joystickDirections = { left: false, right: false, crouch: false, block: false };
 let upwardFlicked = false;
+
+function updateLobbyIdentity() {
+  const playerName = nameInput.value.trim() || `Player ${joinedSlot}`;
+  const heroName = window.Heroes.info(selectedHeroId).name;
+  lobbyPlayerName.textContent = `${playerName} · ${heroName}`;
+}
+
+function renderHeroPicker() {
+  heroChoices.replaceChildren();
+  for (const heroId of heroIds) {
+    const info = window.Heroes.info(heroId);
+    const choice = document.createElement("label");
+    choice.className = "hero-choice";
+    choice.style.setProperty("--hero-accent", info.accent);
+
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "heroId";
+    radio.value = heroId;
+    radio.checked = heroId === selectedHeroId;
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      selectedHeroId = heroId;
+      localStorage.setItem("shadowbound-hero-id", heroId);
+      for (const item of heroChoices.querySelectorAll(".hero-choice")) {
+        item.classList.toggle("selected", item === choice);
+      }
+    });
+
+    const preview = document.createElement("canvas");
+    preview.width = 120;
+    preview.height = 120;
+    preview.setAttribute("aria-hidden", "true");
+    const context = preview.getContext("2d");
+    context.scale(0.4, 0.4);
+    window.Heroes.draw(context, heroId, {
+      x: 150,
+      y: 280,
+      facing: 1,
+      state: "idle",
+      t: 0,
+      p: 0,
+      ring: info.accent
+    });
+
+    const name = document.createElement("span");
+    name.textContent = info.name;
+    choice.append(radio, preview, name);
+    choice.classList.toggle("selected", radio.checked);
+    heroChoices.append(choice);
+  }
+}
 
 function sessionKey(code) {
   return `shadowbound-session-${code}`;
@@ -61,6 +117,7 @@ function sendAction(action) {
 function joinRoom() {
   roomCode = roomCodeInput.value.trim().toUpperCase();
   const name = nameInput.value.trim();
+  const heroId = selectedHeroId;
   joinError.textContent = "";
   joinButton.disabled = true;
   const sessionToken = localStorage.getItem(sessionKey(roomCode)) || undefined;
@@ -68,7 +125,7 @@ function joinRoom() {
   const handleJoin = (response, allowExpiredTokenRetry) => {
     if (response?.error?.code === "INVALID_SESSION" && sessionToken && allowExpiredTokenRetry) {
       localStorage.removeItem(sessionKey(roomCode));
-      socket.emit("player:join", { roomCode, name }, (retryResponse) => handleJoin(retryResponse, false));
+      socket.emit("player:join", { roomCode, name, heroId }, (retryResponse) => handleJoin(retryResponse, false));
       return;
     }
     joinButton.disabled = false;
@@ -81,17 +138,19 @@ function joinRoom() {
     reconnecting = false;
     localStorage.setItem(sessionKey(roomCode), response.sessionToken);
     localStorage.setItem("shadowbound-player-name", name);
+    localStorage.setItem("shadowbound-hero-id", heroId);
     joinScreen.hidden = true;
     controlPanel.hidden = false;
     identity.textContent = `P${joinedSlot}`;
     identity.style.color = ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"][joinedSlot - 1];
-    lobbyPlayerName.textContent = name || `Player ${joinedSlot}`;
+    updateLobbyIdentity();
     lobbyOverlay.hidden = false;
     requestWakeLock();
   };
-  socket.emit("player:join", { roomCode, name, sessionToken }, (response) => handleJoin(response, true));
+  socket.emit("player:join", { roomCode, name, heroId, sessionToken }, (response) => handleJoin(response, true));
 }
 
+renderHeroPicker();
 joinButton.addEventListener("click", joinRoom);
 roomCodeInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") joinRoom();
@@ -123,6 +182,11 @@ socket.on("room:status", (status) => {
   if (player) {
     ready = player.ready;
     readyButton.classList.toggle("ready", ready);
+    if (heroIds.includes(player.heroId) && player.heroId !== selectedHeroId) {
+      selectedHeroId = player.heroId;
+      localStorage.setItem("shadowbound-hero-id", selectedHeroId);
+      updateLobbyIdentity();
+    }
   }
 });
 

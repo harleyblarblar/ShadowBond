@@ -4,6 +4,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const QRCode = require("qrcode");
 const config = require("../shared/config");
+const { HERO_IDS } = require("../shared/constants");
 const RoomManager = require("./rooms");
 const GameManager = require("./gameManager");
 const setupSocket = require("./socket");
@@ -34,7 +35,8 @@ function createServer() {
     res.type("application/javascript");
     res.send(`window.SHADOWBOUND_CONFIG=${JSON.stringify({
       controller: config.controller,
-      heartbeatTimeoutMs: config.networking.heartbeatTimeoutMs
+      heartbeatTimeoutMs: config.networking.heartbeatTimeoutMs,
+      heroIds: HERO_IDS
     })};`);
   });
 

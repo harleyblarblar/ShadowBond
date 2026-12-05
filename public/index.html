@@ -25,7 +25,10 @@
         <p class="eyebrow">ROOM CODE</p>
         <strong id="roomCode" class="room-code"></strong>
         <p class="join-url">Scan to join</p>
-        <div class="player-list" id="playerList"></div>
+        <div class="player-list" id="playerList" hidden></div>
+        <p id="lobbyMessage" class="lobby-message" role="status">Waiting for players to join.</p>
+        <button id="startMatch" class="primary-button" type="button" disabled>START MATCH</button>
+        <p id="lobbyError" class="error" role="alert"></p>
       </div>
       <div class="qr-card">
         <img id="roomQr"/>
@@ -49,6 +52,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/game-config.js"></script>
+  <script src="/js/heroes.js"></script>
   <script src="/js/arena.js"></script>
   <script src="/js/host.js"></script>
 </body>

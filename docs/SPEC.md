@@ -14,9 +14,10 @@ Expected flow:
 1. Open https://shadowbound.web.id on the laptop and press CREATE ROOM.
 2. The desktop shows a room code and a QR code.
 3. Each player scans the QR code and enters a name.
-4. All joined phones show their player identity. At least two players must join. All joined players press READY.
-5. Countdown, then a free-for-all match.
-6. The server decides the winner. Players press READY again (or the host presses REMATCH) to rematch.
+4. All joined phones show their player identity. At least two players must join, and every joined, connected player must press READY.
+5. The host presses START MATCH. The server starts the countdown only if every joined, connected player is READY.
+6. Countdown, then a free-for-all match.
+7. The server decides the winner. Players press READY again (or the host presses REMATCH) to rematch.
 
 The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it server-side with the `qrcode` npm package so no CDN is needed. Manual room-code entry must also work.
 
@@ -29,6 +30,7 @@ The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it ser
 - Each player gets a unique session token. In the lobby, a disconnected slot remains reclaimable for 10 seconds, then becomes empty. During a match, a disconnected fighter stands still with inputs cleared; after 30 seconds it is KO'd and remains in the match roster. Both grace periods are configurable. Reconnecting with a valid token reclaims the original slot.
 - A second connection using the same token replaces the first (duplicate protection). One phone must never control both fighters.
 - Player name: entered on the controller (max 12 characters, default "Player N" for the assigned slot), remembered in localStorage.
+- Hero: choose one of `HERO_IDS` on the controller before joining. Choices are cosmetic only, may be duplicated, and never change stats or hitboxes. The selection is remembered with the controller session.
 - Spawn positions are assigned by slot: P1 left ground, P2 upper-left platform, P3 right ground, P4 upper-right platform. Positions and platform dimensions are configured in `shared/config.js`.
 - Players may join only in the lobby. Once countdown begins, no new players may join; returning players may reclaim their existing slots.
 - Abandoned rooms are cleaned up after a configurable idle timeout.
@@ -43,7 +45,8 @@ Client to server:
 |---|---|---|
 | `host:create` | none | Ack: `{ roomCode, hostToken }` |
 | `host:resume` | `{ roomCode, hostToken }` | Desktop reconnect |
-| `player:join` | `{ roomCode, name, sessionToken? }` | Ack: `{ slot, sessionToken }` or `{ error }` |
+| `host:start` | none | Host-only; ack succeeds only with at least two joined, connected, READY players |
+| `player:join` | `{ roomCode, name, heroId, sessionToken? }` | `heroId` must be in shared `HERO_IDS`; ack: `{ slot, sessionToken }` or `{ error }` |
 | `player:ready` | `{ ready }` | Used for start and rematch |
 | `input:state` | `{ seq, left, right, crouch, block }` | Held inputs. Sent on change. |
 | `input:action` | `{ seq, action }` | `action` is `jump`, `light`, `heavy`, or `special` |
@@ -54,13 +57,14 @@ Server to clients:
 
 | Event | Payload |
 |---|---|
-| `room:status` | `{ hostConnected, maxPlayers, phase, platforms, players: [{slot, name, connected, ready, spawn}], paused }` |
-| `state:snapshot` | `{ tick, phase, timer, round, score, paused, fighters: [{slot, x, y, facing, state, hp, meter, alive, grounded, platformId}] }` |
+| `room:status` | `{ hostConnected, maxPlayers, phase, platforms, players: [{slot, name, heroId, connected, ready, spawn}], paused }` |
+| `state:snapshot` | `{ tick, phase, timer, round, score, paused, fighters: [{slot, heroId, x, y, facing, state, attackType, attackProgress, hp, meter, alive, grounded, platformId}] }` |
 | `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd` |
 | `error:notice` | `{ code, message }` |
 
-Error codes: `ROOM_NOT_FOUND`, `ROOM_FULL`, `INVALID_SESSION`, `INVALID_PAYLOAD`, `RATE_LIMITED`, `MATCH_IN_PROGRESS`.
+Error codes: `ROOM_NOT_FOUND`, `ROOM_FULL`, `INVALID_SESSION`, `INVALID_PAYLOAD`, `RATE_LIMITED`, `MATCH_IN_PROGRESS`, `NOT_READY`.
 Clients may include a sequence number for ordering and debugging. The server ignores stale sequence numbers.
+`shared/constants.js` is the canonical source for the cosmetic hero ID allowlist. A join with any other ID is rejected as `INVALID_PAYLOAD`.
 
 ---
 
@@ -74,6 +78,7 @@ Clients may include a sequence number for ordering and debugging. The server ign
 - Platforms are one-way: fighters can jump through them from below, land on top, and drop through by holding down for about 250 ms. Platform geometry and drop-through timing live in `shared/config.js`.
 - Fighters softly push apart but do not block one another. Push behavior is configurable.
 - Fighters face the nearest living enemy.
+- Hero choice is cosmetic: every hero uses the same server-side movement, stats, and hitboxes.
 - One movement speed (walk). There is no run state.
 - Fighter states: idle, walking, jumping, crouching, attacking, blocking, hit, victory, defeat.
 
@@ -113,7 +118,8 @@ Clients may include a sequence number for ordering and debugging. The server ign
 - Free-for-all: the last fighter standing wins the round. On time-out, the player with the highest health wins. A tie among the top-health players is a draw and awards no point.
 - First to 2 round wins takes the match. A match can have at most 5 rounds. If nobody has 2 wins after 5 rounds, play sudden death among the players tied for most wins; the first hit wins.
 - An attack can hit several enemies, but each enemy can be hit at most once per attack use.
-- Match countdown begins when all joined, connected players (minimum 2) are READY. No new players can join after countdown begins; existing players may reclaim their slots.
+- The host starts the match from the desktop. The server begins the countdown only when at least two players have joined and every joined player is connected and READY. No new players can join after countdown begins; existing players may reclaim their slots.
+- The desktop lobby lists only joined players; empty player slots are not displayed.
 - Phases: lobby, countdown, fighting, round end, match end.
 
 ### Rematch
@@ -132,6 +138,7 @@ The controller uses two full-screen states:
 The controller is full-viewport landscape (`100dvh`) with safe-area insets and no scrolling. Portrait mode shows a "rotate your phone" overlay.
 
 - Small top bar: P1-P4 identity and color, connection status, own health, and own special meter.
+- Before joining, the player selects one of the five shared hero IDs. Duplicate selections are allowed; the lobby shows the chosen hero.
 - READY lives in a lobby overlay over the controller layout before the match.
 - Left side: a floating virtual joystick that appears wherever the thumb first touches inside the left half of the screen and disappears on release.
   - The touch point is the joystick center.
@@ -173,7 +180,7 @@ Effects (restrained): attack flashes, hit effects, screen shake, damage numbers,
 
 ## 7. Rendering
 
-HTML5 Canvas with requestAnimationFrame. Rendering never decides gameplay outcomes. Draw fighters, animation states, health bars, arena background, camera, and screen effects. Use original procedural placeholder graphics, structured so sprite sheets can be added later. Provide an optional hitbox debug overlay.
+HTML5 Canvas with requestAnimationFrame. Rendering never decides gameplay outcomes. Draw fighters with `public/js/heroes.js` using the server-selected hero ID and player-color ring. Map server states to the hero renderer's `idle`, `walk`, `jump`, `crouch`, `block`, `hit`, `light`, `heavy`, `special`, `victory`, and `defeat` states, and pass attack progress as `p` in the range 0..1. Heroes remain cosmetic and do not alter hitboxes or stats. Draw health bars, arena background, camera, and screen effects. Provide an optional hitbox debug overlay.
 
 ---
 

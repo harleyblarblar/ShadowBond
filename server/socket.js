@@ -1,5 +1,5 @@
 const config = require("../shared/config");
-const { ERROR_CODES } = require("../shared/constants");
+const { ERROR_CODES, HERO_IDS } = require("../shared/constants");
 
 function createWindowLimiter(windowMs, limit) {
   const timestamps = [];
@@ -69,17 +69,40 @@ function setupSocket(io, roomManager, gameManager) {
       gameManager.emitSnapshot(room, socket);
     });
 
+    socket.on("host:start", (ack) => {
+      if (typeof ack !== "function") return;
+      const room = socket.data.hostRoomCode ? roomManager.getRoom(socket.data.hostRoomCode) : null;
+      if (!room || room.hostSocketId !== socket.id || !room.hostConnected) {
+        ack({ error: { code: ERROR_CODES.INVALID_SESSION, message: "Invalid host session" } });
+        return;
+      }
+      if (!gameManager.startMatch(room)) {
+        ack({
+          error: {
+            code: ERROR_CODES.NOT_READY,
+            message: "At least two connected players must all be READY"
+          }
+        });
+        return;
+      }
+      roomManager.touch(room);
+      ack({ ok: true });
+      io.to(room.code).emit("room:status", roomManager.status(room));
+      gameManager.emitSnapshot(room);
+    });
+
     socket.on("player:join", (payload, ack) => {
       if (typeof ack !== "function") return;
-      if (!validPayload(payload || {}, ["roomCode", "name"])) {
-        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "roomCode and name are required" } });
+      if (!validPayload(payload || {}, ["roomCode", "name", "heroId"])) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "roomCode, name, and heroId are required" } });
         return;
       }
       if (!socket.data.joinLimiter()) {
         ack({ error: { code: ERROR_CODES.RATE_LIMITED, message: "Too many join attempts" } });
         return;
       }
-      if (typeof payload.roomCode !== "string" || typeof payload.name !== "string") {
+      if (typeof payload.roomCode !== "string" || typeof payload.name !== "string"
+        || typeof payload.heroId !== "string" || !HERO_IDS.includes(payload.heroId)) {
         ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid join payload" } });
         return;
       }
@@ -88,7 +111,7 @@ function setupSocket(io, roomManager, gameManager) {
         return;
       }
       const sessionToken = typeof payload.sessionToken === "string" ? payload.sessionToken : undefined;
-      const result = roomManager.joinPlayer(payload.roomCode, payload.name, sessionToken, socket.id);
+      const result = roomManager.joinPlayer(payload.roomCode, payload.name, payload.heroId, sessionToken, socket.id);
       if (result.error) {
         ack({ error: { code: result.error, message: result.error.replace(/_/g, " ") } });
         return;
@@ -116,10 +139,9 @@ function setupSocket(io, roomManager, gameManager) {
       if (!room) return;
       const player = room.players[socket.data.playerSlot - 1];
       if (!player || player.socketId !== socket.id) return;
-      const started = gameManager.setReady(room, player, payload.ready);
+      gameManager.setReady(room, player, payload.ready);
       roomManager.touch(room);
       io.to(room.code).emit("room:status", roomManager.status(room));
-      if (started || room.game.phase !== "lobby") gameManager.emitSnapshot(room);
     });
 
     socket.on("input:heartbeat", () => {
@@ -213,9 +235,7 @@ function setupSocket(io, roomManager, gameManager) {
         const player = room.players[socket.data.playerSlot - 1];
         if (player && player.socketId === socket.id) {
           roomManager.markPlayerDisconnected(room, player, () => {
-            const started = gameManager.checkStart(room);
             io.to(room.code).emit("room:status", roomManager.status(room));
-            if (started) gameManager.emitSnapshot(room);
           });
           roomManager.touch(room);
           io.to(room.code).emit("room:status", roomManager.status(room));

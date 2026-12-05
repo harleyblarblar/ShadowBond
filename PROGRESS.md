@@ -73,7 +73,7 @@ Milestone 3 must render and simulate all four fighters and platforms.
 
 ## Milestone 3 - Arena, simulation, and rendering
 
-Status: Implemented; automated checks passed, full live-client arena verification remains unverified
+Status: Implemented; automated checks passed, full four-player live-client verification remains unverified
 
 ### Done
 - Free-for-all rules documented: nearest-enemy facing, multi-enemy attacks, timed-out health ties, and match limits.
@@ -85,17 +85,24 @@ Status: Implemented; automated checks passed, full live-client arena verificatio
 - Added canvas arena, four procedural fighters, four health/meter HUDs, phase/timer display, and snapshot interpolation.
 - Extended independent bot test for four-player movement, platform landing/drop-through, nearest-enemy facing, match join lock, disconnect KO, and host pause/resume.
 - Prevented paused rooms from broadcasting an unchanged snapshot on every simulation interval.
+- Added host-only START MATCH control, gated by server-side readiness for at least two connected players; lobby cards now appear only for joined players.
+- Added the shared five-hero ID allowlist and a cosmetic controller picker with duplicate selections allowed.
+- Validated hero IDs on join and propagated the selected hero through room status, fighter snapshots, and reconnects.
+- Replaced block placeholders with `public/js/heroes.js`, mapping authoritative fighter states and attack progress into the cosmetic renderer.
+- Extended the bot test for invalid hero rejection, duplicate hero choices, and hero IDs in status/snapshots.
 
 ### Verification
 - `npm test`: passed (`Multiplayer bot assertions passed`).
 - `node --check` on the changed server, renderer, host, and test JavaScript: passed.
 - `git diff --check`: passed; editor problem scan reported no errors in changed JavaScript.
 - HTTP smoke checks for the host, controller, and dynamic config routes returned 200.
-- Browser check: created a host room and verified the room code, QR, and four waiting slots.
-- The attempted multi-controller browser check was not valid: same-origin tabs share localStorage, so they replaced/reclaimed the same session token. No independent physical controllers were available.
+- Browser check: created a room, verified no player cards appear before a join, joined two controllers, confirmed only joined players are listed and START MATCH stays disabled until both are READY, then started the countdown and saw the arena.
+- Browser check: selected Veil and Warden on separate controllers, confirmed each joined identity, readied both, started the match, and visually confirmed the two distinct hero designs rendered in the desktop arena.
 
 ### Manual device checklist
-- Laptop host creates a room and shows four open slots: performed.
+- Laptop host creates a room and shows its room code and QR: performed.
+- Host lobby hides unjoined slots and gates START MATCH on all joined players being READY: performed with two browser controllers.
+- Hero picker selection and distinct hero rendering: performed with two browser controllers and the desktop arena.
 - Four independent controllers move their fighters and all four render on the desktop: unverified.
 - Upper-platform landing/drop-through and facing visually in the browser: unverified; server behavior is covered by automated bot assertions.
 - Host pause/resume in a live browser match: unverified manually; covered by automated bot assertions.

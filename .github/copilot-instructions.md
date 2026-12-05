@@ -31,7 +31,7 @@ Inspect the project before installing dependencies. Keep dependencies minimal.
 - Each controller sends a heartbeat every 250 ms. If the server hears nothing from a controller for 500 ms, it clears that player's held inputs so movement or blocking can never get stuck.
 - Players are identified by a session token stored in the phone's localStorage, never by socket ID alone. The token lets a disconnected phone reclaim its slot.
 - A new player may join only in the lobby. Disconnected slots are reclaimable for 10 s in the lobby and 30 s during a match (configurable). A timed-out lobby slot becomes empty; a timed-out in-match fighter is KO'd.
-- Match countdown starts when all joined, connected players (minimum two) are READY.
+- The room host starts the countdown from the desktop only after at least two players have joined and all joined players are connected and READY.
 - Four-player free-for-all rules: last fighter standing wins; at timeout, top health wins or tied top health draws. First to 2 round wins, maximum 5 rounds, then sudden death among players tied for most wins.
 - Fighters face the nearest living enemy. Each attack may hit several enemies, each at most once. Fighters softly push apart without blocking; they stay within solid side walls. One-way platforms allow jumping through, landing on top, and dropping through after holding down for the configured duration.
 - Arena dimensions, platforms, spawn points, fighter dimensions, and gameplay timing/physics belong in `shared/config.js`.

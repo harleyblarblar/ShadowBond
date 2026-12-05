@@ -67,6 +67,7 @@ button { cursor: pointer; }
   text-align: center;
   gap: 14px;
 }
+.lobby-empty[hidden] { display: none; }
 
 .lobby-empty h2 { margin: 0 0 14px; font-size: clamp(30px, 5vw, 54px); }
 .eyebrow { margin: 0; color: var(--violet); font-size: 12px; letter-spacing: 0.22em; font-weight: 800; }
@@ -93,6 +94,7 @@ button { cursor: pointer; }
   padding: 52px;
   gap: 40px;
 }
+.room-panel[hidden] { display: none; }
 
 .room-code {
   display: block;
@@ -114,6 +116,7 @@ button { cursor: pointer; }
 .qr-card img { display: block; width: 320px; max-width: calc(100% - 32px); height: auto; }
 
 .player-list { display: flex; gap: 12px; margin-top: 32px; }
+.player-list[hidden] { display: none; }
 .player-chip {
   min-width: 132px;
   border: 1px solid var(--line);
@@ -128,6 +131,8 @@ button { cursor: pointer; }
 .player-chip span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .player-chip strong { display: block; }
 .player-chip small { display: block; margin-top: 6px; }
+.lobby-message { min-height: 20px; margin: 22px 0 10px; color: var(--muted); }
+.primary-button:disabled { cursor: not-allowed; opacity: 0.48; box-shadow: none; }
 
 .controller-page {
   height: 100vh;
@@ -183,6 +188,71 @@ button { cursor: pointer; }
   font-weight: 900;
   letter-spacing: 0.16em;
 }
+.hero-picker {
+  min-width: 0;
+  margin: 8px 0 4px;
+  padding: 0;
+  border: 0;
+}
+.hero-picker legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+.hero-choices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.hero-choice {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  gap: 3px;
+  padding: 4px 2px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #0b0e16;
+  cursor: pointer;
+}
+.hero-choice.selected {
+  border-color: var(--hero-accent);
+  box-shadow: 0 0 0 1px var(--hero-accent);
+}
+.hero-choice:focus-within {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.hero-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+}
+.hero-choice canvas {
+  display: block;
+  width: min(100%, 72px);
+  height: auto;
+}
+.hero-choice span {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .controller-header {
   position: absolute;
@@ -215,7 +285,7 @@ button { cursor: pointer; }
   letter-spacing: 0.04em;
 }
 .join-card label { color: var(--muted); font-size: 11px; letter-spacing: 0.12em; }
-.join-card input {
+.join-card > input {
   width: 100%;
   height: 48px;
   border: 1px solid var(--line);
@@ -365,6 +435,19 @@ button { cursor: pointer; }
   .room-code { font-size: 54px; }
   .qr-card { min-height: 260px; }
   .player-list { flex-wrap: wrap; }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .join-screen { padding: 8px; }
+  .join-card { gap: 4px; }
+  .join-title { margin-bottom: 4px; font-size: 22px; }
+  .join-card input { height: 38px; }
+  .hero-picker { margin: 4px 0 2px; }
+  .hero-choices { gap: 4px; margin-top: 4px; }
+  .hero-choice { gap: 1px; padding: 2px; }
+  .hero-choice canvas { width: min(100%, 52px); }
+  .hero-choice span { font-size: 9px; }
+  .join-card .primary-button { min-height: 42px; }
 }
 
 .arena-panel {

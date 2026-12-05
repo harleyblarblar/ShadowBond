@@ -55,7 +55,7 @@ class RoomManager {
     }, config.room.idleTimeoutMs);
   }
 
-  joinPlayer(roomCode, name, sessionToken, socketId) {
+  joinPlayer(roomCode, name, heroId, sessionToken, socketId) {
     const room = this.getRoom(roomCode);
     if (!room) return { error: "ROOM_NOT_FOUND" };
 
@@ -70,6 +70,7 @@ class RoomManager {
         }
         player.socketId = socketId;
         player.name = this.sanitizeName(name, slotIndex);
+        player.heroId = heroId;
         player.connected = true;
         player.heartbeatAt = Date.now();
         player.lastSequence = 0;
@@ -99,6 +100,7 @@ class RoomManager {
     room.players[slotIndex] = {
       slot: slotIndex + 1,
       name: this.sanitizeName(name, slotIndex),
+      heroId,
       sessionToken: token,
       socketId,
       connected: true,
@@ -198,6 +200,7 @@ class RoomManager {
         .map((player) => ({
           slot: player.slot,
           name: player.name,
+          heroId: player.heroId,
           connected: player.connected,
           ready: player.ready,
           spawn: player.spawn

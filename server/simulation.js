@@ -5,11 +5,14 @@ function createFighter(player) {
   const spawn = player.spawn;
   return {
     slot: player.slot,
+    heroId: player.heroId,
     x: spawn.x,
     y: spawn.y,
     velocityY: 0,
     facing: 1,
     state: "idle",
+    attackType: null,
+    attackProgress: 0,
     hp: config.game.maxHealth,
     meter: 0,
     alive: true,
@@ -220,10 +223,13 @@ function createSnapshot(room) {
     paused: room.paused,
     fighters: game.fighters.map((fighter) => fighter && ({
       slot: fighter.slot,
+      heroId: fighter.heroId,
       x: fighter.x,
       y: fighter.y,
       facing: fighter.facing,
       state: fighter.state,
+      attackType: fighter.attackType,
+      attackProgress: fighter.attackProgress,
       hp: fighter.hp,
       meter: fighter.meter,
       alive: fighter.alive,
