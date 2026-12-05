@@ -27,6 +27,14 @@ function createServer() {
   app.use(express.json({ limit: "1kb" }));
   app.use(express.static(path.join(__dirname, "..", "public")));
 
+  app.get("/js/controller-config.js", (req, res) => {
+    res.type("application/javascript");
+    res.send(`window.SHADOWBOUND_CONFIG=${JSON.stringify({
+      controller: config.controller,
+      heartbeatTimeoutMs: config.networking.heartbeatTimeoutMs
+    })};`);
+  });
+
   app.get("/controller", (req, res) => {
     res.sendFile(path.join(__dirname, "..", "public", "controller.html"));
   });

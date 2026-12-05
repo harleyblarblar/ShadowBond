@@ -1,0 +1,9 @@
+{
+  "name": "ShadowBound Controller",
+  "short_name": "ShadowBound",
+  "start_url": "/controller",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#090b12",
+  "theme_color": "#090b12"
+}

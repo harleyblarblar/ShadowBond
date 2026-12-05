@@ -65,6 +65,14 @@ class RoomManager {
         const previousSocketId = room.players[slotIndex].socketId;
         room.players[slotIndex].socketId = socketId;
         room.players[slotIndex].name = this.sanitizeName(name, slotIndex);
+        room.players[slotIndex].connected = true;
+        room.players[slotIndex].heartbeatAt = Date.now();
+        room.players[slotIndex].heldInputs = room.players[slotIndex].heldInputs || {
+          left: false,
+          right: false,
+          crouch: false,
+          block: false
+        };
         this.touch(room);
         return {
           slot: slotIndex + 1,
@@ -85,7 +93,10 @@ class RoomManager {
       sessionToken: token,
       socketId,
       connected: true,
-      ready: false
+      ready: false,
+      heartbeatAt: Date.now(),
+      heldInputs: { left: false, right: false, crouch: false, block: false },
+      lastSequence: 0
     };
     this.touch(room);
     return { slot: slotIndex + 1, sessionToken: token };
@@ -116,6 +127,22 @@ class RoomManager {
     room.hostConnected = false;
     room.paused = true;
     this.touch(room);
+  }
+
+  clearTimedOutInputs(now = Date.now()) {
+    let changed = false;
+    for (const room of this.rooms.values()) {
+      for (const player of room.players) {
+        if (!player || !player.connected || player.heartbeatAt == null) continue;
+        if (now - player.heartbeatAt <= config.networking.heartbeatTimeoutMs) continue;
+        const held = player.heldInputs;
+        if (held.left || held.right || held.crouch || held.block) {
+          player.heldInputs = { left: false, right: false, crouch: false, block: false };
+          changed = true;
+        }
+      }
+    }
+    return changed;
   }
 
   status(room) {

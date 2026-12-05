@@ -1,42 +1,70 @@
 const socket = io();
-const joinPanel = document.querySelector("#joinPanel");
+const joinScreen = document.querySelector("#joinPanel");
 const controlPanel = document.querySelector("#controlPanel");
 const roomCodeInput = document.querySelector("#roomCodeInput");
 const nameInput = document.querySelector("#nameInput");
 const joinButton = document.querySelector("#joinButton");
 const joinError = document.querySelector("#joinError");
 const identity = document.querySelector("#identity");
-const playerName = document.querySelector("#playerName");
 const connectionStatus = document.querySelector("#connectionStatus");
+const healthText = document.querySelector("#healthText");
+const meterText = document.querySelector("#meterText");
+const lobbyPlayerName = document.querySelector("#lobbyPlayerName");
+const lobbyOverlay = document.querySelector("#lobbyOverlay");
 const readyButton = document.querySelector("#readyButton");
+const fullscreenButton = document.querySelector("#fullscreenButton");
+const leftZone = document.querySelector("#leftZone");
+const joystick = document.querySelector("#joystick");
+const joystickKnob = document.querySelector("#joystickKnob");
+const joystickHint = document.querySelector("#joystickHint");
+
+const controllerConfig = window.SHADOWBOUND_CONFIG?.controller || {
+  joystickRadius: 72,
+  joystickDeadZone: 0.25,
+  joystickHysteresis: 0.05
+};
 
 const params = new URLSearchParams(window.location.search);
-const queryRoom = (params.get("room") || "").toUpperCase();
-roomCodeInput.value = queryRoom;
-
-const savedName = localStorage.getItem("shadowbound-player-name");
-if (savedName) nameInput.value = savedName;
+roomCodeInput.value = (params.get("room") || "").toUpperCase();
+nameInput.value = localStorage.getItem("shadowbound-player-name") || "";
 
 let joinedSlot = null;
+let roomCode = "";
 let ready = false;
 let reconnecting = false;
+let sequence = 0;
+let wakeLock = null;
+let activeJoystickPointer = null;
+let joystickCenter = { x: 0, y: 0 };
+let joystickDirections = { left: false, right: false, crouch: false, block: false };
+let upwardFlicked = false;
 
-function currentSessionKey(roomCode) {
-  return `shadowbound-session-${roomCode}`;
+function sessionKey(code) {
+  return `shadowbound-session-${code}`;
+}
+
+function sendHeldState() {
+  sequence += 1;
+  socket.emit("input:state", {
+    seq: sequence,
+    left: joystickDirections.left,
+    right: joystickDirections.right,
+    crouch: joystickDirections.crouch,
+    block: joystickDirections.block
+  });
+}
+
+function sendAction(action) {
+  sequence += 1;
+  socket.emit("input:action", { seq: sequence, action });
 }
 
 function joinRoom() {
-  const roomCode = roomCodeInput.value.trim().toUpperCase();
+  roomCode = roomCodeInput.value.trim().toUpperCase();
   const name = nameInput.value.trim();
   joinError.textContent = "";
   joinButton.disabled = true;
-
-  let sessionToken;
-  try {
-    sessionToken = localStorage.getItem(currentSessionKey(roomCode)) || undefined;
-  } catch {
-    sessionToken = undefined;
-  }
+  const sessionToken = localStorage.getItem(sessionKey(roomCode)) || undefined;
 
   socket.emit("player:join", { roomCode, name, sessionToken }, (response) => {
     joinButton.disabled = false;
@@ -47,13 +75,15 @@ function joinRoom() {
 
     joinedSlot = response.slot;
     reconnecting = false;
-    localStorage.setItem(currentSessionKey(roomCode), response.sessionToken);
+    localStorage.setItem(sessionKey(roomCode), response.sessionToken);
     localStorage.setItem("shadowbound-player-name", name);
-    joinPanel.hidden = true;
+    joinScreen.hidden = true;
     controlPanel.hidden = false;
-    identity.textContent = `P${joinedSlot} CONTROLLER`;
+    identity.textContent = `P${joinedSlot}`;
     identity.style.color = joinedSlot === 1 ? "#57a7ff" : "#ff6b78";
-    playerName.textContent = name || `Player ${joinedSlot}`;
+    lobbyPlayerName.textContent = name || `Player ${joinedSlot}`;
+    lobbyOverlay.hidden = false;
+    requestWakeLock();
   });
 }
 
@@ -79,6 +109,8 @@ socket.on("disconnect", () => {
   connectionStatus.textContent = "OFFLINE";
   connectionStatus.classList.remove("online");
   reconnecting = Boolean(joinedSlot);
+  clearJoystick();
+  clearBlock();
 });
 
 socket.on("room:status", (status) => {
@@ -89,21 +121,169 @@ socket.on("room:status", (status) => {
   }
 });
 
-socket.on("error:notice", (notice) => {
-  if (!joinPanel.hidden) joinError.textContent = `${notice.code}: ${notice.message}`;
+socket.on("state:snapshot", (snapshot) => {
+  if (!snapshot?.fighters || !joinedSlot) return;
+  const fighter = snapshot.fighters[joinedSlot - 1];
+  if (!fighter) return;
+  healthText.textContent = `HP ${fighter.hp}`;
+  meterText.textContent = `METER ${fighter.meter}`;
+  if (snapshot.phase && snapshot.phase !== "lobby") lobbyOverlay.hidden = true;
 });
 
-for (const button of document.querySelectorAll(".touch-button")) {
-  const clear = (event) => {
-    button.classList.remove("pressed");
-    if (event && button.hasPointerCapture?.(event.pointerId)) button.releasePointerCapture(event.pointerId);
-  };
+socket.on("error:notice", (notice) => {
+  if (!joinScreen.hidden) joinError.textContent = `${notice.code}: ${notice.message}`;
+});
+
+function axisDirection(previous, value, positive) {
+  const enter = controllerConfig.joystickDeadZone;
+  const exit = Math.max(0, enter - controllerConfig.joystickHysteresis);
+  if (previous) return (positive ? value : -value) > exit;
+  return (positive ? value : -value) > enter;
+}
+
+function updateJoystick(event) {
+  if (activeJoystickPointer !== event.pointerId) return;
+  const dx = event.clientX - joystickCenter.x;
+  const dy = event.clientY - joystickCenter.y;
+  const radius = controllerConfig.joystickRadius;
+  const length = Math.hypot(dx, dy);
+  const scale = length > radius ? radius / length : 1;
+  const knobX = dx * scale;
+  const knobY = dy * scale;
+  joystickKnob.style.transform = `translate(calc(-50% + ${knobX}px), calc(-50% + ${knobY}px))`;
+
+  const nx = knobX / radius;
+  const ny = knobY / radius;
+  const previousLeft = joystickDirections.left;
+  const previousRight = joystickDirections.right;
+  const previousCrouch = joystickDirections.crouch;
+  const left = axisDirection(previousLeft, nx, false);
+  const right = axisDirection(previousRight, nx, true);
+  const crouch = axisDirection(previousCrouch, ny, true);
+
+  if (ny < -0.55 && !upwardFlicked) {
+    upwardFlicked = true;
+    sendAction("jump");
+  } else if (ny > -0.35) {
+    upwardFlicked = false;
+  }
+
+  const changed = left !== previousLeft || right !== previousRight || crouch !== previousCrouch;
+  joystickDirections.left = left;
+  joystickDirections.right = right;
+  joystickDirections.crouch = crouch;
+  if (changed) sendHeldState();
+}
+
+function clearJoystick(event) {
+  if (event && activeJoystickPointer !== event.pointerId) return;
+  if (activeJoystickPointer !== null && joystick.hasPointerCapture?.(activeJoystickPointer)) {
+    joystick.releasePointerCapture(activeJoystickPointer);
+  }
+  activeJoystickPointer = null;
+  joystick.hidden = true;
+  joystickHint.hidden = false;
+  joystickKnob.style.transform = "translate(-50%, -50%)";
+  upwardFlicked = false;
+  const changed = joystickDirections.left || joystickDirections.right || joystickDirections.crouch;
+  joystickDirections.left = false;
+  joystickDirections.right = false;
+  joystickDirections.crouch = false;
+  if (changed) sendHeldState();
+}
+
+leftZone.addEventListener("pointerdown", (event) => {
+  if (activeJoystickPointer !== null || event.pointerType === "mouse" && event.button !== 0) return;
+  if (event.clientX >= window.innerWidth / 2) return;
+  event.preventDefault();
+  activeJoystickPointer = event.pointerId;
+  joystickCenter = { x: event.clientX, y: event.clientY };
+  joystick.style.left = `${event.clientX}px`;
+  joystick.style.top = `${event.clientY}px`;
+  joystick.hidden = false;
+  joystickHint.hidden = true;
+  joystick.setPointerCapture(event.pointerId);
+  joystickKnob.style.transform = "translate(-50%, -50%)";
+  upwardFlicked = false;
+});
+
+joystick.addEventListener("pointermove", updateJoystick);
+joystick.addEventListener("pointerup", clearJoystick);
+joystick.addEventListener("pointercancel", clearJoystick);
+joystick.addEventListener("pointerleave", clearJoystick);
+
+function clearBlock() {
+  if (!joystickDirections.block) return;
+  joystickDirections.block = false;
+  sendHeldState();
+}
+
+for (const button of document.querySelectorAll(".action-button")) {
+  const action = button.dataset.action;
+
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     button.setPointerCapture?.(event.pointerId);
     button.classList.add("pressed");
+    if (action === "block") {
+      joystickDirections.block = true;
+      sendHeldState();
+    } else {
+      sendAction(action);
+    }
   });
-  button.addEventListener("pointerup", clear);
-  button.addEventListener("pointercancel", clear);
-  button.addEventListener("pointerleave", clear);
+
+  const clearAction = (event) => {
+    button.classList.remove("pressed");
+    if (event && button.hasPointerCapture?.(event.pointerId)) {
+      button.releasePointerCapture(event.pointerId);
+    }
+    if (action === "block") clearBlock();
+  };
+
+  button.addEventListener("pointerup", clearAction);
+  button.addEventListener("pointercancel", clearAction);
+  button.addEventListener("pointerleave", clearAction);
 }
+
+function clearAllInputs() {
+  clearJoystick();
+  for (const button of document.querySelectorAll(".action-button")) {
+    button.classList.remove("pressed");
+  }
+  clearBlock();
+}
+
+window.addEventListener("blur", clearAllInputs);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearAllInputs();
+});
+
+async function requestWakeLock() {
+  if (!("wakeLock" in navigator)) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+  } catch {
+    wakeLock = null;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && joinedSlot) requestWakeLock();
+});
+
+if (document.fullscreenEnabled) {
+  fullscreenButton.hidden = false;
+  fullscreenButton.addEventListener("click", async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+      fullscreenButton.hidden = true;
+    } catch {
+      fullscreenButton.hidden = false;
+    }
+  });
+}
+
+setInterval(() => {
+  if (socket.connected) socket.emit("input:heartbeat");
+}, 250);

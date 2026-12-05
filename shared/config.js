@@ -21,6 +21,11 @@ const config = {
     roomCreateLimitPerMinute: 5,
     joinLimitPerMinute: 10,
     maxHttpBufferSize: 1024
+  },
+  controller: {
+    joystickRadius: 72,
+    joystickDeadZone: 0.25,
+    joystickHysteresis: 0.05
   }
 };
 

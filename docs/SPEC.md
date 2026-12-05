@@ -118,18 +118,33 @@ After the match end screen, both players press READY on their phones, or the hos
 
 ## 5. Mobile controller
 
-Landscape-oriented, designed for phones (not a squeezed desktop page).
+The controller uses two full-screen states:
 
-- LEFT: Left, Right, Jump, Crouch.
-- RIGHT: Light, Heavy, Special, Block.
-- Also: name field and READY button before the match, player identity (P1/P2 and color), connection status, own health and meter.
-- Use Pointer Events with multitouch, pointer capture, and `pointercancel` handling. Releasing or leaving a button must always clear its state.
+- Join screen: room code entry and fighter name entry on a full-screen join screen.
+- Controller screen: shown after joining; the join form is hidden.
+
+The controller is full-viewport landscape (`100dvh`) with safe-area insets and no scrolling. Portrait mode shows a "rotate your phone" overlay.
+
+- Small top bar: P1/P2 identity and color, connection status, own health, and own special meter.
+- READY lives in a lobby overlay over the controller layout before the match.
+- Left side: a floating virtual joystick that appears wherever the thumb first touches inside the left half of the screen and disappears on release.
+  - The touch point is the joystick center.
+  - The knob follows the thumb and is capped at a fixed, configurable radius.
+  - Left/right control held movement, down controls crouching, and an upward flick emits the `jump` action.
+  - Use an approximately 25% dead zone and small hysteresis so direction does not flicker at the edge.
+  - Touches that begin in the right half never move the joystick.
+  - Idle, show a faint hint ring or label in the left zone.
+- Right side: four large circular buttons in a thumb-friendly arc: Light, Heavy, Special, and Block.
+- Use Pointer Events with pointer capture and multitouch. Always clear held direction on `pointerup`, `pointercancel`, page hide, and window blur.
+- Releasing or leaving a button always clears Block or its pressed state.
 - Prevent scrolling, pinch-zoom, text selection, and browser gestures during play.
-- Large touch targets, high contrast, immediate pressed-state feedback.
-- Portrait mode shows a "rotate your phone" overlay.
-- Request the Screen Wake Lock API. Handle unsupported browsers gracefully.
+- Give large touch targets, high contrast, and immediate local pressed-state feedback.
+- Request the Screen Wake Lock API and handle unsupported browsers gracefully.
 - Do not assume iOS Safari supports vibration, orientation lock, or fullscreen. Haptics are optional and never required.
 - Controller stays responsive under latency: show pressed state locally and do not wait for the server to update the button.
+- The joystick sends `input:state` and `input:action` using the protocol in section 3.
+- Joystick radius, dead zone, and hysteresis are configurable in `shared/config.js`.
+- Provide a web app manifest with `display: fullscreen` and a Fullscreen API button where supported.
 
 ---
 

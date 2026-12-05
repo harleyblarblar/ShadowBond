@@ -18,6 +18,14 @@ function validPayload(value, fields) {
 }
 
 function setupSocket(io, roomManager) {
+  const heartbeatTimer = setInterval(() => {
+    if (!roomManager.clearTimedOutInputs()) return;
+    for (const room of roomManager.rooms.values()) {
+      io.to(room.code).emit("room:status", roomManager.status(room));
+    }
+  }, 250);
+  heartbeatTimer.unref();
+
   io.on("connection", (socket) => {
     const ip = socket.handshake.address;
     socket.data.ip = ip;
@@ -112,7 +120,11 @@ function setupSocket(io, roomManager) {
 
     socket.on("input:heartbeat", () => {
       const room = roomManager.findRoomBySocket(socket.id);
-      if (room) roomManager.touch(room);
+      if (room) {
+        roomManager.touch(room);
+        const player = room.players[socket.data.playerSlot - 1];
+        if (player && player.socketId === socket.id) player.heartbeatAt = Date.now();
+      }
     });
 
     socket.on("input:state", (payload) => {
@@ -120,7 +132,29 @@ function setupSocket(io, roomManager) {
         socket.emit("error:notice", { code: ERROR_CODES.RATE_LIMITED, message: "Input rate limit exceeded" });
         return;
       }
-      socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "Input simulation is not available in Milestone 1" });
+      const room = roomManager.findRoomBySocket(socket.id);
+      const player = room && socket.data.playerSlot
+        ? room.players[socket.data.playerSlot - 1]
+        : null;
+      if (!room || !player || player.socketId !== socket.id) return;
+      if (!payload || typeof payload !== "object"
+        || !Number.isInteger(payload.seq) || payload.seq < 0
+        || typeof payload.left !== "boolean"
+        || typeof payload.right !== "boolean"
+        || typeof payload.crouch !== "boolean"
+        || typeof payload.block !== "boolean") {
+        socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid held-input payload" });
+        return;
+      }
+      if (payload.seq <= (player.lastSequence || 0)) return;
+      player.lastSequence = payload.seq;
+      player.heldInputs = {
+        left: payload.left,
+        right: payload.right,
+        crouch: payload.crouch,
+        block: payload.block
+      };
+      player.heartbeatAt = Date.now();
     });
 
     socket.on("input:action", (payload) => {
@@ -128,7 +162,21 @@ function setupSocket(io, roomManager) {
         socket.emit("error:notice", { code: ERROR_CODES.RATE_LIMITED, message: "Action rate limit exceeded" });
         return;
       }
-      socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "Action simulation is not available in Milestone 1" });
+      const room = roomManager.findRoomBySocket(socket.id);
+      const player = room && socket.data.playerSlot
+        ? room.players[socket.data.playerSlot - 1]
+        : null;
+      if (!room || !player || player.socketId !== socket.id) return;
+      const allowed = ["jump", "light", "heavy", "special"];
+      if (!payload || typeof payload !== "object"
+        || !Number.isInteger(payload.seq) || payload.seq < 0
+        || !allowed.includes(payload.action)) {
+        socket.emit("error:notice", { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid input action" });
+        return;
+      }
+      if (payload.seq <= (player.lastSequence || 0)) return;
+      player.lastSequence = payload.seq;
+      player.heartbeatAt = Date.now();
     });
 
     socket.on("host:rematch", () => {
