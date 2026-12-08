@@ -227,6 +227,32 @@ Status: Implemented; automated checks passed, manual device checks remain unveri
 ### Next
 Stop for approval before Milestone 4.
 
+## Controller keyboard diagnostics and regression test
+
+Status: Implemented and automated checks passed.
+
+### Findings and changes
+- The debug overlay was added first and confirmed keydown/keyup events reach the controller. The apparent missing socket events in the lobby were due to phase behavior: lobby keyboard controls drive local practice only, and network input is emitted during fighting. Countdown is also not an input phase.
+- The server accepts the existing held-state and action events during fighting; no server protocol, validation, or rate-limit changes were needed.
+- Added `?debug=1` diagnostics for the last key events, active element, held input state, last emitted input payloads, and game phase.
+- Keyboard listeners now run on `window` in capture phase from page load. Input and textarea focus suppress game keys; joins and phase transitions blur focused controls. Blur and page visibility still clear held input.
+- Added a Playwright regression test that creates a room, joins two controllers, starts a match, and verifies KeyD movement, KeyW jump, KeyJ light attack, server acceptance, focus handling, and clearing held input on blur/visibility changes.
+- Added Playwright 1.56.1 as a development dependency for browser testing. This release supports Node.js 18, matching the project's declared minimum.
+
+### Verification
+- `npm run test:browser`: passed with Chromium; controller keyboard Playwright assertions passed.
+- `npm test`: passed combat, controller keyboard mapper, snapshot buffer, and multiplayer bot suites.
+- `node --check public/js/controller.js` and `node --check tests/controller-keyboard.playwright.js`: passed.
+- `git diff --check`: passed.
+- Production dependency audit (`npm audit --omit=dev --audit-level=high`): zero vulnerabilities.
+
+### Manual tests still unverified
+- Physical keyboard/touch hybrid behavior and physical-device background-tab or disconnect handling.
+- Cross-layout keyboard behavior and real hardware key-repeat behavior.
+
+### Known Issues
+- The Fullscreen API cannot guarantee F11-style fullscreen without a user gesture; unrelated to this keyboard fix.
+
 ## Desktop arena rendering
 
 Status: Implemented; automated and browser-render checks passed. Production load headroom remains unverified.

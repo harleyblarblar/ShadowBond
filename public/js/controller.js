@@ -34,6 +34,7 @@ const leftZone = document.querySelector("#leftZone");
 const joystick = document.querySelector("#joystick");
 const joystickKnob = document.querySelector("#joystickKnob");
 const joystickHint = document.querySelector("#joystickHint");
+const keyboardDebug = document.querySelector("#keyboardDebug");
 
 const emptyKeymap = { held: {}, actions: {}, commands: {}, preventDefault: [] };
 const controllerConfig = window.SHADOWBOUND_CONFIG?.controller || {
@@ -56,6 +57,46 @@ const lobbyEmotes = ["victory", "light", "heavy", "special"];
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const params = new URLSearchParams(window.location.search);
+const keyboardDebugEnabled = params.get("debug") === "1";
+const keyboardDebugState = {
+  keydown: "none",
+  keyup: "none",
+  inputState: null,
+  inputAction: null
+};
+
+function activeElementLabel() {
+  const activeElement = document.activeElement;
+  if (!(activeElement instanceof HTMLElement)) return activeElement?.nodeName || "none";
+  const type = activeElement.getAttribute("type");
+  return `${activeElement.tagName.toLowerCase()}${activeElement.id ? `#${activeElement.id}` : ""}${type ? `[type=${type}]` : ""}`;
+}
+
+function renderKeyboardDebug() {
+  if (!keyboardDebug) return;
+  keyboardDebug.hidden = !keyboardDebugEnabled;
+  if (!keyboardDebugEnabled) return;
+  const phase = latestRoomStatus?.phase || latestSnapshot?.phase || "unknown";
+  keyboardDebug.textContent = [
+    "KEYBOARD DEBUG",
+    `keydown.code: ${keyboardDebugState.keydown}`,
+    `keyup.code: ${keyboardDebugState.keyup}`,
+    `document.activeElement: ${activeElementLabel()}`,
+    `held: ${JSON.stringify(getHeldState())}`,
+    `input:state sent: ${keyboardDebugState.inputState ? JSON.stringify(keyboardDebugState.inputState) : "none"}`,
+    `input:action sent: ${keyboardDebugState.inputAction ? JSON.stringify(keyboardDebugState.inputAction) : "none"}`,
+    `game phase: ${phase}`
+  ].join("\n");
+}
+
+function recordKeyboardDebugEvent(event) {
+  const detail = `${event.code || "(no code)"}${event.repeat ? " (repeat)" : ""}`;
+  if (event.type === "keydown") keyboardDebugState.keydown = detail;
+  else keyboardDebugState.keyup = detail;
+  renderKeyboardDebug();
+  window.setTimeout(renderKeyboardDebug, 0);
+}
+
 function readStoredValue(key) {
   try {
     return localStorage.getItem(key);
@@ -211,11 +252,14 @@ function sendHeldState(force = false) {
   }
   if (!force && sameHeldState(heldState, lastSentHeldState)) return;
   sequence += 1;
-  socket.emit("input:state", {
+  const payload = {
     seq: sequence,
     ...heldState
-  });
+  };
+  socket.emit("input:state", payload);
+  keyboardDebugState.inputState = payload;
   lastSentHeldState = heldState;
+  renderKeyboardDebug();
 }
 
 function sendAction(action) {
@@ -227,7 +271,10 @@ function sendAction(action) {
   }
   if (latestRoomStatus?.phase !== "fighting") return;
   sequence += 1;
-  socket.emit("input:action", { seq: sequence, action });
+  const payload = { seq: sequence, action };
+  socket.emit("input:action", payload);
+  keyboardDebugState.inputAction = payload;
+  renderKeyboardDebug();
 }
 
 function renderLobbyRoster(players) {
@@ -376,9 +423,10 @@ function handleJoinResponse(request, allowExpiredTokenRetry, transportError, res
     storeValue(sessionKey(request.roomCode), response.sessionToken);
     storeValue("shadowbound-player-name", request.name);
     storeValue("shadowbound-hero-id", request.heroId);
+    blurActiveControl();
     joinScreen.hidden = true;
     controlPanel.hidden = false;
-    document.activeElement?.blur();
+    blurActiveControl();
     identity.textContent = `P${joinedSlot}`;
     identity.style.color = fighterColors[joinedSlot - 1];
     roomCodeText.textContent = request.roomCode;
@@ -388,6 +436,7 @@ function handleJoinResponse(request, allowExpiredTokenRetry, transportError, res
     controlPanel.classList.remove("is-match");
     requestWakeLock();
     finishJoinAttempt();
+    renderKeyboardDebug();
   } catch (error) {
     console.error("Could not complete the join request.", error);
     joinError.textContent = getJoinErrorMessage(error);
@@ -468,6 +517,7 @@ socket.on("disconnect", () => {
 
 socket.on("room:status", (status) => {
   const previousPhase = latestRoomStatus?.phase;
+  if (previousPhase !== status.phase) blurActiveControl();
   latestRoomStatus = status;
   renderLobbyRoster(status.players);
   updateLobbyStatus(status);
@@ -493,12 +543,14 @@ socket.on("room:status", (status) => {
       updateLobbyIdentity();
     }
   }
+  renderKeyboardDebug();
 });
 
 socket.on("state:snapshot", (snapshot) => {
   if (!snapshot) return;
   latestSnapshot = snapshot;
   const previousPhase = latestRoomStatus?.phase;
+  if (previousPhase !== snapshot.phase) blurActiveControl();
   latestRoomStatus = { ...(latestRoomStatus || {}), phase: snapshot.phase };
   if (previousPhase === "lobby" && snapshot.phase !== "lobby") clearAllInputs();
   controlPanel.classList.toggle("is-lobby", snapshot.phase === "lobby");
@@ -513,6 +565,7 @@ socket.on("state:snapshot", (snapshot) => {
   healthText.textContent = `HP ${fighter.hp}`;
   meterText.textContent = `METER ${fighter.meter}`;
   if (snapshot.phase && snapshot.phase !== "lobby") lobbyOverlay.hidden = true;
+  renderKeyboardDebug();
 });
 
 function triggerLobbyEmote(emote) {
@@ -760,12 +813,20 @@ function clearAllInputs() {
   touchPressedActions.clear();
   refreshActionButtons();
   if (shouldSendNeutral) sendHeldState(true);
+  renderKeyboardDebug();
 }
 
 function isTextEntryFocused() {
   const activeElement = document.activeElement;
   return activeElement instanceof HTMLElement
-    && (activeElement.matches("input, textarea") || activeElement.isContentEditable);
+    && activeElement.matches("input, textarea");
+}
+
+function blurActiveControl() {
+  const activeElement = document.activeElement;
+  if (activeElement instanceof HTMLElement && activeElement.matches("input, textarea, button")) {
+    activeElement.blur();
+  }
 }
 
 function shouldPreventKeyboardDefault(event) {
@@ -794,6 +855,7 @@ function handleKeyboardDown(event) {
       triggerLobbyEmote("victory");
     }
   }
+  renderKeyboardDebug();
 }
 
 function handleKeyboardUp(event) {
@@ -802,10 +864,13 @@ function handleKeyboardUp(event) {
   if (!joinedSlot) return;
   refreshActionButtons();
   if (result.changed) sendHeldState();
+  renderKeyboardDebug();
 }
 
-window.addEventListener("keydown", handleKeyboardDown);
-window.addEventListener("keyup", handleKeyboardUp);
+window.addEventListener("keydown", recordKeyboardDebugEvent, true);
+window.addEventListener("keyup", recordKeyboardDebugEvent, true);
+window.addEventListener("keydown", handleKeyboardDown, true);
+window.addEventListener("keyup", handleKeyboardUp, true);
 window.addEventListener("blur", clearAllInputs);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearAllInputs();
@@ -824,6 +889,9 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && joinedSlot) requestWakeLock();
 });
 
+document.addEventListener("focusin", renderKeyboardDebug, true);
+document.addEventListener("focusout", () => window.setTimeout(renderKeyboardDebug, 0), true);
+
 async function requestAutomaticFullscreen() {
   if (!document.fullscreenEnabled || document.fullscreenElement) return;
   try {
@@ -839,6 +907,8 @@ document.addEventListener("keydown", requestAutomaticFullscreen, { once: true })
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) requestAutomaticFullscreen();
 });
+
+renderKeyboardDebug();
 
 setInterval(() => {
   if (socket.connected) socket.emit("input:heartbeat");
