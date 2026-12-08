@@ -227,6 +227,35 @@ Status: Implemented; automated checks passed, manual device checks remain unveri
 ### Next
 Stop for approval before Milestone 4.
 
+## Controller keyboard controls
+
+Status: Implemented; automated and browser-emulated interaction checks passed. Physical keyboard and device checks remain unverified.
+
+### Done
+- Added a configurable `event.code` keymap in `shared/config.js` and a pure keyboard mapper used by the controller and unit tests.
+- Combined keyboard and joystick held states through the existing `input:state` pipeline; opposing directions cancel, and keyboard actions reuse the existing `input:action` path.
+- Added READY/CANCEL READY and lobby victory-pose keyboard commands, keyboard labels on the controller, and a Keyboard controls table in How to Play.
+- Added input clearing on blur, page hide, and connection loss without changing server protocol or validation.
+- Updated `docs/SPEC.md` and added controller keyboard design notes to `docs/GDD.md`. No dependencies were added.
+
+### Verification
+- `npm test`: passed all three suites: combat, controller keyboard, and multiplayer bots.
+- `node --check` on changed JavaScript and `git diff --check`: passed.
+- Playwright browser check at 844×390: typed in the name field without triggering game controls; Enter toggled READY; E sent the lobby victory pose; keyboard labels appeared.
+- In a live two-controller match, holding A moved P1 from x=180 to x=100, J produced a `light` attack snapshot, and Space left page scroll at 0.
+- In the live match, holding A and D together left the fighter stationary; releasing one restored movement. Dispatching blur while moving cleared held input and the fighter stopped after the next input/snapshot transition.
+
+### Manual tests still unverified
+- Physical keyboard/touch hybrid use and phone/laptop behavior.
+- Actual browser tab hide and socket disconnect while a key is held; both use the same `clearAllInputs` path exercised by the blur check.
+- Cross-layout keyboard behavior and physical-device key repeat.
+
+### Known Issues
+- The browser's automatic Fullscreen API attempt may be rejected without a user gesture; F11-style fullscreen cannot be forced by a web page.
+
+### Next
+Stop and wait for approval before any further milestone work.
+
 ## Controller lobby polish
 
 Status: Implemented; browser-emulated visual and interaction checks passed

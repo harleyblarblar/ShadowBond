@@ -173,6 +173,21 @@ The controller is full-viewport landscape (`100dvh`) with safe-area insets and n
 - Controller stays responsive under latency: show pressed state locally and do not wait for the server to update the button.
 - The joystick sends `input:state` and `input:action` using the protocol in section 3.
 - Joystick radius, dead zone, and hysteresis are configurable in `shared/config.js`.
+- Desktop and laptop players can use the keyboard without focusing a control. The `event.code` keymap is configurable in `shared/config.js` and is a client-side layer over the existing input protocol:
+
+  | Action | Keys |
+  |---|---|
+  | Move left / right (held) | `KeyA` / `ArrowLeft`; `KeyD` / `ArrowRight` |
+  | Jump (single press) | `KeyW` / `ArrowUp` / `Space` |
+  | Crouch and drop-through (held) | `KeyS` / `ArrowDown` |
+  | Light / Heavy / Special (single press) | `KeyJ` / `KeyK` / `KeyL` |
+  | Block (held) | `KeyI` / `ShiftLeft` |
+  | READY / CANCEL READY in the lobby | `Enter` |
+  | Lobby victory pose | `KeyE` |
+
+- Keyboard and touch held states are combined; opposing left and right cancel. Repeated keydown events do not retrigger discrete actions. Lobby movement/actions remain local practice, except READY and the configured lobby victory emote.
+- Ignore game keys while an input or textarea has focus. Prevent browser scrolling for Space, arrow, and Shift controls. Clear held keyboard and touch state on window blur, page hide, and connection loss; send neutral `input:state` through the existing pipeline when applicable.
+- Show keyboard hints on fine-pointer devices or after the first mapped key press. Touch remains available alongside keyboard on hybrid devices. The desktop How to Play screen includes the key table.
 - Provide a web app manifest with `display: fullscreen`. Automatically attempt browser fullscreen at startup and when the page becomes visible, with a single user-gesture retry when browser policy requires it. Browsers may deny unaided fullscreen outside an installed PWA; document this limitation rather than relying on a visible fullscreen button.
 - Practice input must remain local through the lobby and countdown; clear it when the match phase begins.
 

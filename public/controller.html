@@ -41,32 +41,46 @@
     </header>
 
     <section id="leftZone" class="left-zone" aria-label="Movement joystick zone">
-      <div id="joystickHint" class="joystick-hint"><span>MOVE</span></div>
+      <div id="joystickHint" class="joystick-hint">
+        <span>MOVE</span>
+        <small class="keyboard-hint">A/D MOVE · W JUMP · S CROUCH</small>
+      </div>
       <div id="joystick" class="joystick" hidden>
         <div id="joystickKnob" class="joystick-knob"></div>
       </div>
     </section>
 
     <section class="action-zone" aria-label="Attack controls">
-      <button class="action-button block-button" data-action="block" type="button">BLOCK</button>
-      <button class="action-button light-button" data-action="light" type="button">LIGHT</button>
-      <button class="action-button heavy-button" data-action="heavy" type="button">HEAVY</button>
-      <button class="action-button special-button" data-action="special" type="button"></button>
+      <button class="action-button block-button" data-action="block" type="button" aria-keyshortcuts="I Shift">
+        <span class="action-label">BLOCK</span><kbd class="keyboard-hint">I / SHIFT</kbd>
+      </button>
+      <button class="action-button light-button" data-action="light" type="button" aria-keyshortcuts="J">
+        <span class="action-label">LIGHT</span><kbd class="keyboard-hint">J</kbd>
+      </button>
+      <button class="action-button heavy-button" data-action="heavy" type="button" aria-keyshortcuts="K">
+        <span class="action-label">HEAVY</span><kbd class="keyboard-hint">K</kbd>
+      </button>
+      <button class="action-button special-button" data-action="special" type="button" aria-keyshortcuts="L">
+        <span class="action-label"></span><kbd class="keyboard-hint">L</kbd>
+      </button>
     </section>
 
     <div id="lobbyOverlay" class="lobby-overlay" role="dialog" aria-label="Match lobby">
       <div id="lobbyStatus" class="lobby-status" role="status" aria-live="polite"></div>
       <section class="lobby-preview" aria-label="Lobby hero and practice">
-        <button id="heroCard" class="lobby-hero-card" type="button" aria-label="Tap your hero to pose">
+        <button id="heroCard" class="lobby-hero-card" type="button" aria-label="Tap your hero or press E to pose" aria-keyshortcuts="E">
           <canvas id="lobbyHeroCanvas" width="470" height="400" aria-hidden="true"></canvas>
           <span id="lobbyPlayerName" class="lobby-player-name"></span>
           <span id="lobbyHeroName" class="lobby-hero-name"></span>
           <span id="lobbyHeroTagline" class="lobby-hero-tagline"></span>
           <span id="lobbyPoseHint" class="lobby-pose-hint">Tap your hero to pose</span>
+          <kbd class="keyboard-hint hero-key-hint">E</kbd>
           <span id="practiceHint" class="practice-hint">Try your controls</span>
         </button>
         <div id="lobbyFeedback" class="lobby-feedback" role="status" aria-live="polite"></div>
-        <button id="readyButton" class="ready-button" type="button">READY</button>
+        <button id="readyButton" class="ready-button" type="button" aria-keyshortcuts="Enter">
+          <span id="readyButtonLabel">READY</span><kbd class="keyboard-hint">ENTER</kbd>
+        </button>
       </section>
       <aside id="lobbyRoster" class="lobby-roster" aria-label="Player roster"></aside>
     </div>
@@ -85,6 +99,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/controller-config.js"></script>
   <script src="/js/heroes.js"></script>
+  <script src="/js/controller-keyboard.js"></script>
   <script src="/js/controller.js"></script>
 </body>
 </html>

@@ -127,7 +127,34 @@ const config = {
     joystickRadius: 72,
     joystickDeadZone: 0.25,
     joystickHysteresis: 0.05,
-    practiceActionDurationMs: 700
+    practiceActionDurationMs: 700,
+    keymap: {
+      held: {
+        left: ["KeyA", "ArrowLeft"],
+        right: ["KeyD", "ArrowRight"],
+        crouch: ["KeyS", "ArrowDown"],
+        block: ["KeyI", "ShiftLeft"]
+      },
+      actions: {
+        jump: ["KeyW", "ArrowUp", "Space"],
+        light: ["KeyJ"],
+        heavy: ["KeyK"],
+        special: ["KeyL"]
+      },
+      commands: {
+        ready: ["Enter"],
+        heroPose: ["KeyE"]
+      },
+      preventDefault: [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Space",
+        "ShiftLeft",
+        "ShiftRight"
+      ]
+    }
   }
 };
 

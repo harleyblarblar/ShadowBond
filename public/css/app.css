@@ -225,6 +225,32 @@ button { cursor: pointer; }
 .how-to-play-content section { border-top: 1px solid #3b4055; padding-top: 16px; }
 .how-to-play-content h3 { margin: 0 0 12px; color: #e6e4ff; font-size: 18px; }
 .how-to-play-content p { max-width: 54ch; color: #c1c5d4; line-height: 1.55; }
+.keyboard-control-guide { grid-column: 1 / -1; }
+.keyboard-controls-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #c1c5d4;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.keyboard-controls-table th,
+.keyboard-controls-table td {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid #30364a;
+  vertical-align: top;
+}
+.keyboard-controls-table th { color: #e6e4ff; font-weight: 750; }
+.keyboard-controls-table kbd {
+  padding: 2px 5px;
+  border: 1px solid #454c64;
+  border-radius: 3px;
+  background: #111521;
+  color: #f0efff;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .settings-list { display: grid; max-width: 760px; }
 .setting-row {
   display: grid;
@@ -627,6 +653,10 @@ button { cursor: pointer; }
   position: absolute;
   width: clamp(56px, 8vw, 72px);
   aspect-ratio: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: #1a2030;
@@ -657,7 +687,47 @@ button { cursor: pointer; }
   line-height: 1.05;
   overflow-wrap: anywhere;
 }
+.action-label { max-width: 100%; }
+.keyboard-hint {
+  display: none;
+  color: #d3cff5;
+  font-size: 7px;
+  font-weight: 750;
+  letter-spacing: 0;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+.controller-shell.keyboard-active .keyboard-hint { display: block; }
+.hero-key-hint {
+  position: absolute;
+  right: 12%;
+  bottom: 17%;
+  padding: 3px 5px;
+  border: 1px solid rgba(192, 184, 255, 0.4);
+  border-radius: 4px;
+  background: rgba(9, 11, 18, 0.72);
+}
+.joystick-hint {
+  align-content: center;
+  gap: 6px;
+}
+.joystick-hint .keyboard-hint {
+  color: rgba(244, 244, 250, 0.7);
+  font-size: 7px;
+  letter-spacing: 0.02em;
+}
 .block-button { right: 0; bottom: 0; }
+.ready-button .keyboard-hint {
+  display: none;
+  margin-left: 9px;
+  vertical-align: 1px;
+}
+.controller-shell.keyboard-active .ready-button .keyboard-hint { display: inline-block; }
+@media (pointer: fine) {
+  .controller-shell .keyboard-hint { display: block; }
+  .ready-button .keyboard-hint { display: inline-block; }
+}
 
 .lobby-overlay {
   position: absolute;
@@ -894,6 +964,7 @@ button { cursor: pointer; }
   .menu-subview { gap: 22px; }
   .play-actions,
   .how-to-play-content { grid-template-columns: 1fr; gap: 24px; }
+  .keyboard-control-guide { grid-column: auto; }
   .play-action-block { gap: 8px; }
   .setting-row { gap: 12px; min-height: 70px; }
   .setting-volume { grid-template-columns: minmax(0, 1fr) minmax(80px, 120px) 38px; }

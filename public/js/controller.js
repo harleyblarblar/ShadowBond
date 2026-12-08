@@ -29,6 +29,7 @@ const rematchScore = document.querySelector("#rematchScore");
 const rematchStatus = document.querySelector("#rematchStatus");
 const rematchReadyButton = document.querySelector("#rematchReadyButton");
 const specialButton = document.querySelector(".special-button");
+const readyButtonLabel = document.querySelector("#readyButtonLabel");
 const leftZone = document.querySelector("#leftZone");
 const joystick = document.querySelector("#joystick");
 const joystickKnob = document.querySelector("#joystickKnob");
@@ -40,6 +41,11 @@ const controllerConfig = window.SHADOWBOUND_CONFIG?.controller || {
   joystickHysteresis: 0.05,
   practiceActionDurationMs: 700
 };
+const keyboardMapper = window.ShadowBoundKeyboard.createMapper(controllerConfig.keymap);
+const preventDefaultCodes = new Set(controllerConfig.keymap.preventDefault);
+const actionButtons = new Map(
+  [...document.querySelectorAll(".action-button")].map((button) => [button.dataset.action, button])
+);
 const heroIds = window.SHADOWBOUND_CONFIG.heroIds;
 const heroInfo = window.SHADOWBOUND_CONFIG.heroInfo;
 const fighterColors = window.SHADOWBOUND_CONFIG.fighterColors;
@@ -61,6 +67,8 @@ let wakeLock = null;
 let activeJoystickPointer = null;
 let joystickCenter = { x: 0, y: 0 };
 let joystickDirections = { left: false, right: false, crouch: false, block: false };
+let touchPressedActions = new Set();
+let lastSentHeldState = { left: false, right: false, crouch: false, block: false };
 let upwardFlicked = false;
 let latestRoomStatus = null;
 let latestSnapshot = null;
@@ -92,7 +100,7 @@ function updateLobbyIdentity() {
 
 function updateSpecialActionLabel(heroId) {
   const specialName = window.Heroes.info(heroId).special;
-  specialButton.textContent = specialName;
+  specialButton.querySelector(".action-label").textContent = specialName;
   specialButton.setAttribute("aria-label", `Special: ${specialName}`);
 }
 
@@ -147,16 +155,38 @@ function sessionKey(code) {
   return `shadowbound-session-${code}`;
 }
 
-function sendHeldState() {
-  if (latestRoomStatus?.phase !== "fighting") return;
+function getHeldState() {
+  const keyboard = keyboardMapper.getState();
+  const movingLeft = joystickDirections.left || keyboard.left;
+  const movingRight = joystickDirections.right || keyboard.right;
+  return {
+    left: movingLeft && !movingRight,
+    right: movingRight && !movingLeft,
+    crouch: joystickDirections.crouch || keyboard.crouch,
+    block: joystickDirections.block || keyboard.block
+  };
+}
+
+function sameHeldState(left, right) {
+  return left.left === right.left
+    && left.right === right.right
+    && left.crouch === right.crouch
+    && left.block === right.block;
+}
+
+function sendHeldState(force = false) {
+  const heldState = getHeldState();
+  if (latestRoomStatus?.phase !== "fighting") {
+    lastSentHeldState = heldState;
+    return;
+  }
+  if (!force && sameHeldState(heldState, lastSentHeldState)) return;
   sequence += 1;
   socket.emit("input:state", {
     seq: sequence,
-    left: joystickDirections.left,
-    right: joystickDirections.right,
-    crouch: joystickDirections.crouch,
-    block: joystickDirections.block
+    ...heldState
   });
+  lastSentHeldState = heldState;
 }
 
 function sendAction(action) {
@@ -296,6 +326,7 @@ function joinRoom() {
     localStorage.setItem("shadowbound-hero-id", heroId);
     joinScreen.hidden = true;
     controlPanel.hidden = false;
+    document.activeElement?.blur();
     identity.textContent = `P${joinedSlot}`;
     identity.style.color = ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"][joinedSlot - 1];
     roomCodeText.textContent = roomCode;
@@ -318,7 +349,7 @@ roomCodeInput.addEventListener("keydown", (event) => {
 readyButton.addEventListener("click", () => {
   ready = !ready;
   readyButton.classList.toggle("ready", ready);
-  readyButton.textContent = ready ? "CANCEL READY" : "READY";
+  readyButtonLabel.textContent = ready ? "CANCEL READY" : "READY";
   readyButton.setAttribute("aria-pressed", String(ready));
   socket.emit("player:ready", { ready });
 });
@@ -339,8 +370,7 @@ socket.on("disconnect", () => {
   connectionStatus.textContent = "OFFLINE";
   connectionStatus.classList.remove("online");
   reconnecting = Boolean(joinedSlot);
-  clearJoystick();
-  clearBlock();
+  clearAllInputs();
 });
 
 socket.on("room:status", (status) => {
@@ -362,7 +392,7 @@ socket.on("room:status", (status) => {
   if (player) {
     ready = player.ready;
     readyButton.classList.toggle("ready", ready);
-    readyButton.textContent = ready ? "CANCEL READY" : "READY";
+    readyButtonLabel.textContent = ready ? "CANCEL READY" : "READY";
     readyButton.setAttribute("aria-pressed", String(ready));
     if (heroIds.includes(player.heroId) && player.heroId !== selectedHeroId) {
       selectedHeroId = player.heroId;
@@ -392,10 +422,8 @@ socket.on("state:snapshot", (snapshot) => {
   if (snapshot.phase && snapshot.phase !== "lobby") lobbyOverlay.hidden = true;
 });
 
-heroCard.addEventListener("click", () => {
+function triggerLobbyEmote(emote) {
   if (latestRoomStatus?.phase !== "lobby" || !socket.connected) return;
-  const emote = lobbyEmotes[nextLobbyEmoteIndex];
-  nextLobbyEmoteIndex = (nextLobbyEmoteIndex + 1) % lobbyEmotes.length;
   practiceState = emote;
   practiceDurationMs = window.SHADOWBOUND_CONFIG.lobby.emoteDurationMs;
   practiceStateUntil = performance.now() + practiceDurationMs;
@@ -413,13 +441,20 @@ heroCard.addEventListener("click", () => {
       lobbyFeedback.textContent = "";
     }
   });
+}
+
+heroCard.addEventListener("click", () => {
+  const emote = lobbyEmotes[nextLobbyEmoteIndex];
+  nextLobbyEmoteIndex = (nextLobbyEmoteIndex + 1) % lobbyEmotes.length;
+  triggerLobbyEmote(emote);
 });
 
 function practiceHeroState(now) {
-  if (joystickDirections.block) return "block";
+  const heldState = getHeldState();
+  if (heldState.block) return "block";
   if (practiceState === "jump" && now < practiceStateUntil) return "jump";
-  if (joystickDirections.crouch) return "crouch";
-  if (joystickDirections.left || joystickDirections.right) return "walk";
+  if (heldState.crouch) return "crouch";
+  if (heldState.left || heldState.right) return "walk";
   if (practiceState && now < practiceStateUntil) return practiceState;
   practiceState = "";
   return "idle";
@@ -543,7 +578,7 @@ function updateJoystick(event) {
   if (changed) sendHeldState();
 }
 
-function clearJoystick(event) {
+function clearJoystick(event, shouldSend = true) {
   if (event && activeJoystickPointer !== event.pointerId) return;
   if (activeJoystickPointer !== null && joystick.hasPointerCapture?.(activeJoystickPointer)) {
     joystick.releasePointerCapture(activeJoystickPointer);
@@ -557,7 +592,7 @@ function clearJoystick(event) {
   joystickDirections.left = false;
   joystickDirections.right = false;
   joystickDirections.crouch = false;
-  if (changed) sendHeldState();
+  if (changed && shouldSend) sendHeldState();
 }
 
 leftZone.addEventListener("pointerdown", startJoystick);
@@ -574,6 +609,21 @@ function clearBlock() {
   if (!joystickDirections.block) return;
   joystickDirections.block = false;
   sendHeldState();
+  refreshActionButton("block");
+}
+
+function refreshActionButton(action) {
+  const button = actionButtons.get(action);
+  if (button) {
+    button.classList.toggle(
+      "pressed",
+      touchPressedActions.has(action) || keyboardMapper.isActionPressed(action)
+    );
+  }
+}
+
+function refreshActionButtons() {
+  for (const action of actionButtons.keys()) refreshActionButton(action);
 }
 
 for (const button of document.querySelectorAll(".action-button")) {
@@ -583,7 +633,8 @@ for (const button of document.querySelectorAll(".action-button")) {
     event.preventDefault();
     dismissPracticeHint();
     button.setPointerCapture?.(event.pointerId);
-    button.classList.add("pressed");
+    touchPressedActions.add(action);
+    refreshActionButton(action);
     if (action === "block") {
       joystickDirections.block = true;
       sendHeldState();
@@ -593,7 +644,8 @@ for (const button of document.querySelectorAll(".action-button")) {
   });
 
   const clearAction = (event) => {
-    button.classList.remove("pressed");
+    touchPressedActions.delete(action);
+    refreshActionButton(action);
     if (event && button.hasPointerCapture?.(event.pointerId)) {
       button.releasePointerCapture(event.pointerId);
     }
@@ -606,13 +658,61 @@ for (const button of document.querySelectorAll(".action-button")) {
 }
 
 function clearAllInputs() {
-  clearJoystick();
-  for (const button of document.querySelectorAll(".action-button")) {
-    button.classList.remove("pressed");
-  }
-  clearBlock();
+  const neutral = { left: false, right: false, crouch: false, block: false };
+  const shouldSendNeutral = !sameHeldState(getHeldState(), neutral)
+    || !sameHeldState(lastSentHeldState, neutral);
+  clearJoystick(undefined, false);
+  joystickDirections.block = false;
+  keyboardMapper.handleBlur();
+  touchPressedActions.clear();
+  refreshActionButtons();
+  if (shouldSendNeutral) sendHeldState(true);
 }
 
+function isTextEntryFocused() {
+  const activeElement = document.activeElement;
+  return activeElement instanceof HTMLElement
+    && (activeElement.matches("input, textarea") || activeElement.isContentEditable);
+}
+
+function shouldPreventKeyboardDefault(event) {
+  return preventDefaultCodes.has(event.code)
+    || event.shiftKey && event.code.startsWith("Arrow");
+}
+
+function handleKeyboardDown(event) {
+  if (isTextEntryFocused()) return;
+  const preventReadyActivation = joinedSlot
+    && latestRoomStatus?.phase === "lobby"
+    && event.code === "Enter";
+  if (shouldPreventKeyboardDefault(event) || preventReadyActivation) event.preventDefault();
+  if (!joinedSlot || !keyboardMapper.isMapped(event.code)) return;
+
+  controlPanel.classList.add("keyboard-active");
+  if (!event.repeat) dismissPracticeHint();
+  const result = keyboardMapper.handleKeyDown(event.code, event.repeat);
+  refreshActionButtons();
+  if (result.changed) sendHeldState();
+  for (const action of result.actions) sendAction(action);
+  for (const command of result.commands) {
+    if (command === "ready" && latestRoomStatus?.phase === "lobby") {
+      readyButton.click();
+    } else if (command === "heroPose") {
+      triggerLobbyEmote("victory");
+    }
+  }
+}
+
+function handleKeyboardUp(event) {
+  if (!isTextEntryFocused() && shouldPreventKeyboardDefault(event)) event.preventDefault();
+  const result = keyboardMapper.handleKeyUp(event.code);
+  if (!joinedSlot) return;
+  refreshActionButtons();
+  if (result.changed) sendHeldState();
+}
+
+window.addEventListener("keydown", handleKeyboardDown);
+window.addEventListener("keyup", handleKeyboardUp);
 window.addEventListener("blur", clearAllInputs);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearAllInputs();
