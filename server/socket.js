@@ -32,6 +32,21 @@ function setupSocket(io, roomManager, gameManager) {
     socket.data.joinLimiter = createWindowLimiter(60 * 1000, config.networking.joinLimitPerMinute);
     socket.data.inputLimiter = createWindowLimiter(1000, config.networking.inputRateLimitPerSecond);
     socket.data.actionLimiter = createWindowLimiter(1000, config.networking.actionRateLimitPerSecond);
+    socket.data.pingLimiter = createWindowLimiter(60 * 1000, config.networking.pingRateLimitPerMinute);
+
+    socket.on("net:ping", (...args) => {
+      const ack = args.pop();
+      if (typeof ack !== "function") return;
+      if (args.length > 0) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "net:ping takes no payload" } });
+        return;
+      }
+      if (!socket.data.pingLimiter()) {
+        ack({ error: { code: ERROR_CODES.RATE_LIMITED, message: "Ping rate limit exceeded" } });
+        return;
+      }
+      ack({ ok: true });
+    });
 
     socket.on("host:create", (ack) => {
       if (typeof ack !== "function") return;

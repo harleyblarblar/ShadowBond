@@ -118,6 +118,7 @@ const config = {
     heartbeatTimeoutMs: 500,
     inputRateLimitPerSecond: 60,
     actionRateLimitPerSecond: 20,
+    pingRateLimitPerMinute: 30,
     roomCreateLimitPerMinute: 5,
     joinLimitPerMinute: 10,
     maxHttpBufferSize: 1024

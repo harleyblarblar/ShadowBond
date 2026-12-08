@@ -138,6 +138,15 @@ async function main() {
       waitForConnect(hostReconnect)
     ]);
 
+    for (let index = 0; index < config.networking.pingRateLimitPerMinute; index += 1) {
+      const ping = await emitAck(host, "net:ping");
+      assert.equal(ping.ok, true, "valid ping acknowledgements should succeed");
+    }
+    const invalidPing = await emitAck(host, "net:ping", {});
+    assert.equal(invalidPing.error.code, "INVALID_PAYLOAD", "ping payloads must be empty");
+    const rateLimitedPing = await emitAck(host, "net:ping");
+    assert.equal(rateLimitedPing.error.code, "RATE_LIMITED", "ping requests must be rate limited");
+
     const created = await emitAck(host, "host:create");
     assert.ok(created.roomCode, "host:create must return a room code");
     assert.match(created.roomCode, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/, "room code format");

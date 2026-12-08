@@ -53,6 +53,7 @@ Client to server:
 | `input:state` | `{ seq, left, right, crouch, block }` | Held inputs. Sent on change. |
 | `input:action` | `{ seq, action }` | `action` is `jump`, `light`, `heavy`, or `special` |
 | `input:heartbeat` | none | Every 250 ms |
+| `net:ping` | none | Acknowledged, rate-limited round-trip measurement for the desktop ping setting |
 | `host:rematch` | none | Host-only rematch after match end; ack `{ ok }` or `{ error }` |
 
 Server to clients:
@@ -71,6 +72,13 @@ Clients may include a sequence number for ordering and debugging. The server ign
 The server rejects unsupported emote values with `INVALID_PAYLOAD`, ignores valid emotes outside the lobby phase, and returns `RATE_LIMITED` when a player exceeds the lobby emote limit. Lobby emotes never affect gameplay.
 Snapshots provide the cosmetic hero state and normalized `p` (0..1) for every occupied fighter. Attack `p` spans startup, active, and recovery; hit `p` tracks hitstun; defeat `p` advances for the configured 1.5-second death animation and holds at 1 until the round resets. Attack hitboxes and timing remain server-configured and independent of effects. Internal movement states map to the hero renderer's `idle`, `walk`, `jump`, `crouch`, `block`, `hit`, `light`, `heavy`, `special`, `victory`, and `defeat` states. `attackProgress` remains available for compatibility.
 Round-end snapshots include the round result and updated score. Match-end snapshots include the winner slot or draw flag and final score. Players may READY on their controllers or the authenticated host may request a rematch; either path resets the score and starts a fresh countdown.
+
+### Desktop menu and presentation
+
+- The desktop menu provides Play, How to Play, and Settings views. Room-code entry validates the configured length and alphabet before opening the same-origin controller route.
+- Four device-local presentation settings are persisted using the key in `shared/config.js`: screen shake, server hitbox/hurtbox debug display, ping display, and synthesized sound-effects volume.
+- Presentation effects use server match events and snapshots; they do not change gameplay, hitboxes, or server authority. Screen shake and decorative motion respect reduced-motion preferences.
+- When enabled, the desktop ping display sends `net:ping` with no payload and shows the acknowledged round-trip time. Its rate limit is configured in `shared/config.js`.
 
 ---
 

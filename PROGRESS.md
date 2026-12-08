@@ -148,10 +148,51 @@ Status: Implemented; automated assertions passed. Physical-device and full brows
 
 ### Known Issues
 - Automatic browser fullscreen can be rejected without a user gesture; F11-style fullscreen cannot be forced by a web page.
-- Milestone 5 menu, settings, and polish have not started.
 
 ### Next
-Milestone 5: main menu, How to Play, exactly four persisted settings, visual effects/transitions, and responsive polish. Do not start Milestone 6.
+Milestone 5 is complete; do not start Milestone 6 without approval.
+
+## Milestone 5 - Menu, settings, and polish
+
+Status: Implemented; automated checks and listed browser-emulated checks passed. Physical-device checks remain unverified.
+
+### Done
+- Added desktop Main Menu, Play/room selection, How to Play, and Settings views with responsive transitions and a five-hero procedural showcase.
+- Added four device-local settings: screen shake, hitbox/hurtbox debug overlays, ping display, and synthesized sound-effects volume. Values are persisted with the configured settings key.
+- Added match-impact rings, damage numbers, optional camera shake, synthesized match sounds, and a live desktop ping indicator. These are presentation-only and consume server-provided events/snapshots.
+- Added acknowledged, rate-limited `net:ping`; no gameplay messages or authority changed.
+- Added responsive menu styling and reduced-motion behavior; documented the presentation settings and ping contract in `docs/SPEC.md`.
+- No dependencies were added.
+
+### Verification
+- `npm test`: passed (`Combat unit assertions passed`; `Multiplayer bot assertions passed`).
+- `node --check` on the changed JavaScript and `git diff --check`: passed.
+- Browser checks: Main Menu → Play, How to Play, Settings, and back navigation worked. Invalid room-code length produced the expected validation error; the valid controller route was loaded directly.
+- Browser checks: all four settings were changed, persisted, and restored after a page reload. A host created a room, two browser controllers joined with different identities/heroes, both readied, and the host started a match.
+- Browser check: the in-match ping indicator displayed `PING 1 MS`; the renderer received the persisted screen-shake, hitbox-debug, ping, and volume preferences.
+- Browser-emulated layout checks and screenshots: desktop menu at 1440×900, phone menu at 390×844, and controller at 844×390 had no document overflow.
+
+### Manual tests still unverified
+- The valid room form's `target="_blank"` popup was not exposed by the integrated browser automation; the same-origin controller route itself was tested directly.
+- Physical phone/laptop interaction, cross-network play, real safe-area behavior, and installed-browser behavior.
+- Audio audibility/quality and the visual appearance of live hit effects, damage numbers, screen shake, and debug hitboxes on physical displays.
+- Full match-end and rematch presentation in a live browser session.
+
+### Known Issues
+- The browser's automatic Fullscreen API attempt may be rejected without a user gesture; F11-style fullscreen cannot be forced by a web page.
+- Physical-device and cross-network behavior remains unverified.
+
+### Next
+Stop for approval before Milestone 6. Do not deploy.
+
+## Overnight report
+
+- Completed Milestones 4 and 5 on branch `overnight`. Milestone 4 commit `d5c4c90` is tagged `m4-done`; Milestone 5 is committed and tagged `m5-done`.
+- Automated verification passed: combat unit tests, multiplayer bot tests, JavaScript syntax checks, and whitespace/diff validation. No tests were removed, weakened, or skipped, and no dependencies were added.
+- Browser verification covered menu navigation, settings persistence, room creation, two-controller readiness/start, live-match presentation settings, and ping display. Responsive browser emulation covered desktop, phone portrait, and controller landscape sizes.
+- Unverified: physical devices, cross-network connections, the form's new-tab popup under a real browser gesture, audible sound quality, live combat-effect appearance, and full browser match-end/rematch presentation.
+- Known limitation: browsers do not allow a page to force F11-style fullscreen; automatic Fullscreen API requests may require a user gesture.
+- No deployment or Milestone 6 work was started. Wait for approval before proceeding.
 
 ## Lobby heroes and waiting experience (pre-Milestone 4)
 

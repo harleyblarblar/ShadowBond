@@ -1,6 +1,22 @@
 const socket = io();
+const menuViews = document.querySelector("#menuScreens");
+const menuHome = document.querySelector("#lobbyEmpty");
+const playScreen = document.querySelector("#playScreen");
+const howToPlayScreen = document.querySelector("#howToPlayScreen");
+const settingsScreen = document.querySelector("#settingsScreen");
 const createButton = document.querySelector("#createRoom");
-const lobbyEmpty = document.querySelector("#lobbyEmpty");
+const playButton = document.querySelector("#playButton");
+const openJoinRoom = document.querySelector("#openJoinRoom");
+const joinRoomForm = document.querySelector("#joinRoomForm");
+const joinRoomCode = document.querySelector("#joinRoomCode");
+const joinRoomError = document.querySelector("#joinRoomError");
+const screenShakeSetting = document.querySelector("#screenShakeSetting");
+const hitboxDebugSetting = document.querySelector("#hitboxDebugSetting");
+const pingDisplaySetting = document.querySelector("#pingDisplaySetting");
+const soundVolumeSetting = document.querySelector("#soundVolumeSetting");
+const soundVolumeValue = document.querySelector("#soundVolumeValue");
+const settingsError = document.querySelector("#settingsError");
+const pingStatus = document.querySelector("#pingStatus");
 const lobbyRoom = document.querySelector("#lobbyRoom");
 const arenaPanel = document.querySelector("#arenaPanel");
 const roomCode = document.querySelector("#roomCode");
@@ -16,11 +32,190 @@ const matchResultScore = document.querySelector("#matchResultScore");
 const matchResultError = document.querySelector("#matchResultError");
 const hostRematch = document.querySelector("#hostRematch");
 const arenaRenderer = window.shadowBoundArena;
+const gameConfig = window.SHADOWBOUND_GAME_CONFIG;
+const presentationConfig = gameConfig.presentation;
 
 const hostSessionKey = "shadowbound-host";
 let latestRoomStatus = null;
 let startPending = false;
 let rematchPending = false;
+let pingInterval = null;
+let audioContext = null;
+let preferences = loadPreferences();
+const menuViewsById = [menuHome, playScreen, howToPlayScreen, settingsScreen];
+const menuMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const menuHeroContext = document.querySelector("#menuHeroCanvas").getContext("2d");
+const menuAtmosphereCanvas = document.querySelector("#menuAtmosphere");
+const menuAtmosphereContext = menuAtmosphereCanvas.getContext("2d");
+const menuParticles = Array.from({ length: 24 }, (_, index) => ({
+  x: (index * 67 + 13) % menuAtmosphereCanvas.width,
+  y: (index * 131 + 37) % menuAtmosphereCanvas.height,
+  speed: 5 + (index % 5) * 2,
+  radius: 1 + (index % 3) * 0.6
+}));
+
+function loadPreferences() {
+  const defaults = presentationConfig.defaults;
+  let saved = {};
+  try {
+    const serialized = localStorage.getItem(presentationConfig.settingsKey);
+    if (serialized) {
+      saved = JSON.parse(serialized);
+      if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+        saved = {};
+        settingsError.textContent = "Saved settings were invalid; choose values and save again.";
+      }
+    }
+  } catch {
+    settingsError.textContent = "Saved settings could not be read; choose values and save again.";
+  }
+  return {
+    screenShake: typeof saved.screenShake === "boolean" ? saved.screenShake : defaults.screenShake,
+    hitboxDebug: typeof saved.hitboxDebug === "boolean" ? saved.hitboxDebug : defaults.hitboxDebug,
+    pingDisplay: typeof saved.pingDisplay === "boolean" ? saved.pingDisplay : defaults.pingDisplay,
+    soundVolume: Number.isFinite(saved.soundVolume)
+      ? Math.max(0, Math.min(1, saved.soundVolume))
+      : defaults.soundVolume
+  };
+}
+
+function savePreferences() {
+  try {
+    localStorage.setItem(presentationConfig.settingsKey, JSON.stringify(preferences));
+    settingsError.textContent = "";
+  } catch {
+    settingsError.textContent = "Settings could not be saved in this browser.";
+  }
+}
+
+function applyPreferences() {
+  screenShakeSetting.checked = preferences.screenShake;
+  hitboxDebugSetting.checked = preferences.hitboxDebug;
+  pingDisplaySetting.checked = preferences.pingDisplay;
+  soundVolumeSetting.value = String(preferences.soundVolume);
+  soundVolumeValue.value = `${Math.round(preferences.soundVolume * 100)}%`;
+  arenaRenderer.setPresentationSettings(preferences);
+  updatePingDisplay();
+}
+
+function showMenuView(view) {
+  menuViews.hidden = false;
+  for (const section of menuViewsById) {
+    const active = section === view;
+    section.hidden = !active;
+    if (!active) section.classList.remove("is-entering");
+  }
+  view.classList.remove("is-entering");
+  if (!menuMotion.matches) {
+    void view.offsetWidth;
+    view.classList.add("is-entering");
+  }
+}
+
+function drawMenuShowcase(now = 0) {
+  if (document.hidden) {
+    if (!menuMotion.matches) requestAnimationFrame(drawMenuShowcase);
+    return;
+  }
+  const canvas = menuHeroContext.canvas;
+  const context = menuHeroContext;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const spacing = canvas.width / 6;
+  for (let index = 0; index < window.Heroes.ids.length; index += 1) {
+    const heroId = window.Heroes.ids[index];
+    context.save();
+    context.translate(spacing * (index + 1), canvas.height - 30);
+    context.scale(0.52, 0.52);
+    window.Heroes.draw(context, heroId, {
+      x: 0,
+      y: 0,
+      facing: index < 2 ? 1 : -1,
+      state: "idle",
+      t: menuMotion.matches ? 0 : now / 1000,
+      p: 0,
+      ring: window.Heroes.info(heroId).accent
+    });
+    context.restore();
+  }
+  if (!menuMotion.matches) requestAnimationFrame(drawMenuShowcase);
+}
+
+function drawMenuAtmosphere(now = 0) {
+  menuAtmosphereContext.clearRect(0, 0, menuAtmosphereCanvas.width, menuAtmosphereCanvas.height);
+  const seconds = menuMotion.matches ? 0 : now / 1000;
+  for (let index = 0; index < menuParticles.length; index += 1) {
+    const particle = menuParticles[index];
+    const x = (particle.x + seconds * particle.speed) % menuAtmosphereCanvas.width;
+    const y = particle.y + (menuMotion.matches ? 0 : Math.sin(seconds + index) * 8);
+    menuAtmosphereContext.globalAlpha = 0.16 + (index % 3) * 0.035;
+    menuAtmosphereContext.fillStyle = index % 4 === 0 ? "#ff9a3c" : "#b9aaff";
+    menuAtmosphereContext.beginPath();
+    menuAtmosphereContext.arc(x, y, particle.radius, 0, Math.PI * 2);
+    menuAtmosphereContext.fill();
+  }
+  menuAtmosphereContext.globalAlpha = 1;
+  if (!menuMotion.matches && !document.hidden) requestAnimationFrame(drawMenuAtmosphere);
+}
+
+function ensureAudioContext() {
+  if (!window.AudioContext) {
+    settingsError.textContent = "Synthesized audio is unavailable in this browser.";
+    return null;
+  }
+  if (!audioContext) audioContext = new window.AudioContext();
+  if (audioContext.state === "suspended") {
+    audioContext.resume().catch(() => {
+      settingsError.textContent = "Audio could not start. Interact with the page to enable it.";
+    });
+  }
+  return audioContext;
+}
+
+function playMatchSound(event) {
+  if (preferences.soundVolume <= 0) return;
+  const key = event.type === "hit" ? "hit" : event.type;
+  const frequency = presentationConfig.soundFrequencies[key];
+  if (!frequency) return;
+  const context = ensureAudioContext();
+  if (!context) return;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  const now = context.currentTime;
+  oscillator.type = event.type === "block" ? "triangle" : "sine";
+  oscillator.frequency.setValueAtTime(frequency, now);
+  oscillator.frequency.exponentialRampToValueAtTime(Math.max(50, frequency * 0.72), now + 0.13);
+  gain.gain.setValueAtTime(preferences.soundVolume * 0.24, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.17);
+}
+
+function pingOnce() {
+  if (!preferences.pingDisplay || !socket.connected) return;
+  const startedAt = performance.now();
+  socket.timeout(1200).emit("net:ping", (error) => {
+    if (!preferences.pingDisplay) return;
+    pingStatus.textContent = error
+      ? "PING LOST"
+      : `PING ${Math.round(performance.now() - startedAt)} MS`;
+  });
+}
+
+function updatePingDisplay() {
+  pingStatus.hidden = !preferences.pingDisplay;
+  if (!preferences.pingDisplay) {
+    if (pingInterval) clearInterval(pingInterval);
+    pingInterval = null;
+    return;
+  }
+  pingStatus.textContent = "PING --";
+  if (!pingInterval) {
+    pingOnce();
+    pingInterval = setInterval(pingOnce, presentationConfig.pingIntervalMs);
+  }
+}
 
 function restoreHost() {
   try {
@@ -35,13 +230,62 @@ function restoreHost() {
 }
 
 function showRoom(code) {
-  lobbyEmpty.hidden = true;
+  menuViews.hidden = true;
   lobbyRoom.hidden = false;
   roomCode.textContent = code;
   arenaRoomCode.textContent = code;
   roomQr.src = `/room/${encodeURIComponent(code)}/qr.png?cache=${Date.now()}`;
   document.title = `ShadowBound - Room ${code}`;
 }
+
+playButton.addEventListener("click", () => showMenuView(playScreen));
+document.querySelector("#howToPlayButton").addEventListener("click", () => showMenuView(howToPlayScreen));
+document.querySelector("#settingsButton").addEventListener("click", () => showMenuView(settingsScreen));
+document.querySelector("#backFromPlay").addEventListener("click", () => showMenuView(menuHome));
+document.querySelector("#backFromHowToPlay").addEventListener("click", () => showMenuView(menuHome));
+document.querySelector("#backFromSettings").addEventListener("click", () => showMenuView(menuHome));
+openJoinRoom.addEventListener("click", () => {
+  joinRoomForm.hidden = false;
+  openJoinRoom.setAttribute("aria-expanded", "true");
+  joinRoomCode.maxLength = gameConfig.room.codeLength;
+  joinRoomCode.focus();
+});
+joinRoomForm.addEventListener("submit", (event) => {
+  const normalizedCode = joinRoomCode.value.trim().toUpperCase();
+  const validCharacters = [...normalizedCode].every((character) =>
+    gameConfig.room.codeAlphabet.includes(character)
+  );
+  if (normalizedCode.length !== gameConfig.room.codeLength || !validCharacters) {
+    event.preventDefault();
+    joinRoomError.textContent = `Enter a ${gameConfig.room.codeLength}-character room code.`;
+    return;
+  }
+  joinRoomCode.value = normalizedCode;
+  joinRoomError.textContent = "";
+});
+
+for (const [input, key] of [
+  [screenShakeSetting, "screenShake"],
+  [hitboxDebugSetting, "hitboxDebug"],
+  [pingDisplaySetting, "pingDisplay"]
+]) {
+  input.addEventListener("change", () => {
+    preferences[key] = input.checked;
+    savePreferences();
+    applyPreferences();
+  });
+}
+soundVolumeSetting.addEventListener("input", () => {
+  preferences.soundVolume = Number(soundVolumeSetting.value);
+  soundVolumeValue.value = `${Math.round(preferences.soundVolume * 100)}%`;
+  savePreferences();
+});
+document.addEventListener("pointerdown", () => {
+  if (preferences.soundVolume > 0) ensureAudioContext();
+}, { once: true });
+document.addEventListener("keydown", () => {
+  if (preferences.soundVolume > 0) ensureAudioContext();
+}, { once: true });
 
 createButton.addEventListener("click", () => {
   createButton.disabled = true;
@@ -141,6 +385,11 @@ socket.on("room:status", (status) => {
   }
 });
 
+socket.on("match:event", (event) => {
+  arenaRenderer.playMatchEvent(event);
+  playMatchSound(event);
+});
+
 socket.on("lobby:emote", (payload) => {
   if (payload && Number.isInteger(payload.slot)) {
     window.shadowBoundLobby.playEmote(payload.slot, payload.emote);
@@ -159,7 +408,17 @@ socket.on("state:snapshot", (snapshot) => {
   }
 });
 
-socket.on("connect", restoreHost);
+socket.on("connect", () => {
+  restoreHost();
+  updatePingDisplay();
+});
+socket.on("disconnect", () => {
+  if (preferences.pingDisplay) pingStatus.textContent = "PING LOST";
+});
+
+applyPreferences();
+drawMenuShowcase();
+drawMenuAtmosphere();
 
 async function requestAutomaticFullscreen() {
   if (!document.fullscreenEnabled || document.fullscreenElement) return;

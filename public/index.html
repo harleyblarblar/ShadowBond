@@ -13,12 +13,101 @@
       <h1>SHADOWBOUND</h1>
     </header>
 
-    <section id="lobbyEmpty" class="lobby-card lobby-empty">
-      <p class="eyebrow">LOCAL ARENA</p>
-      <h2>Create a fight room</h2>
-      <button id="createRoom" class="primary-button" type="button">CREATE ROOM</button>
-      <p id="hostError" class="error" role="alert"></p>
-    </section>
+    <div id="menuScreens" class="menu-screens">
+      <canvas id="menuAtmosphere" class="menu-atmosphere" width="1000" height="680" aria-hidden="true"></canvas>
+      <section id="lobbyEmpty" class="menu-view menu-home">
+        <div class="menu-home-copy">
+          <p class="eyebrow">FOUR-PLAYER FREE-FOR-ALL</p>
+          <h2>One arena.<br>Only one standing.</h2>
+          <p class="menu-intro">Fight for the round. Win two rounds to take the match.</p>
+          <div class="main-menu-actions">
+            <button id="playButton" class="primary-button" type="button">PLAY</button>
+            <button id="howToPlayButton" class="quiet-button" type="button">HOW TO PLAY</button>
+            <button id="settingsButton" class="quiet-button" type="button">SETTINGS</button>
+          </div>
+        </div>
+        <div class="menu-hero-stage" aria-label="ShadowBound hero showcase">
+          <canvas id="menuHeroCanvas" width="720" height="500" aria-hidden="true"></canvas>
+          <p class="menu-stage-caption">FIVE HEROES · ONE RULESET</p>
+        </div>
+      </section>
+
+      <section id="playScreen" class="menu-view menu-subview" hidden>
+        <div class="menu-subview-heading">
+          <p class="eyebrow">ENTER THE ARENA</p>
+          <h2>Choose your entrance</h2>
+          <p>Create a room for the big screen, or join a room as a fighter.</p>
+        </div>
+        <div class="play-actions">
+          <div class="play-action-block">
+            <span class="menu-step">HOST A MATCH</span>
+            <button id="createRoom" class="primary-button" type="button">CREATE ROOM</button>
+            <p id="hostError" class="error" role="alert"></p>
+          </div>
+          <div class="play-action-block">
+            <span class="menu-step">JOIN AS A FIGHTER</span>
+            <button id="openJoinRoom" class="secondary-button" type="button">JOIN ROOM</button>
+            <form id="joinRoomForm" class="join-room-form" action="/controller" method="get" target="_blank" hidden>
+              <label for="joinRoomCode">ROOM CODE</label>
+              <input id="joinRoomCode" name="room" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+              <button class="primary-button" type="submit">OPEN CONTROLLER</button>
+              <p id="joinRoomError" class="error" role="alert"></p>
+            </form>
+          </div>
+        </div>
+        <button id="backFromPlay" class="back-button" type="button">BACK TO MENU</button>
+      </section>
+
+      <section id="howToPlayScreen" class="menu-view menu-subview" hidden>
+        <div class="menu-subview-heading">
+          <p class="eyebrow">HOW TO PLAY</p>
+          <h2>Four fighters. One winner.</h2>
+          <p>Use your phone as a controller. The laptop runs the arena.</p>
+        </div>
+        <div class="how-to-play-content">
+          <section>
+            <h3>On your phone</h3>
+            <p>Touch the left side to move. Flick up to jump; press down to crouch or drop through a platform.</p>
+            <p>Light, Heavy, and your hero's Special attack from the right-side buttons. Hold Block to defend.</p>
+          </section>
+          <section>
+            <h3>In the arena</h3>
+            <p>Be the last fighter standing to win a round. If time runs out, the fighter with the most health wins; a tie awards no point.</p>
+            <p>First to two round wins takes the match. After five tied rounds, the leaders fight sudden death.</p>
+          </section>
+        </div>
+        <button id="backFromHowToPlay" class="back-button" type="button">BACK TO MENU</button>
+      </section>
+
+      <section id="settingsScreen" class="menu-view menu-subview" hidden>
+        <div class="menu-subview-heading">
+          <p class="eyebrow">SETTINGS</p>
+          <h2>Shape the match view</h2>
+          <p>These preferences stay on this device.</p>
+        </div>
+        <div class="settings-list">
+          <label class="setting-row" for="screenShakeSetting">
+            <span><strong>Screen shake</strong><small>Brief camera feedback on combat impacts.</small></span>
+            <input id="screenShakeSetting" type="checkbox">
+          </label>
+          <label class="setting-row" for="hitboxDebugSetting">
+            <span><strong>Hitbox debug</strong><small>Show server hitboxes and fighter hurtboxes.</small></span>
+            <input id="hitboxDebugSetting" type="checkbox">
+          </label>
+          <label class="setting-row" for="pingDisplaySetting">
+            <span><strong>Ping display</strong><small>Show this screen's round-trip connection time.</small></span>
+            <input id="pingDisplaySetting" type="checkbox">
+          </label>
+          <label class="setting-row setting-volume" for="soundVolumeSetting">
+            <span><strong>Sound effects volume</strong><small>Short synthesized match sounds.</small></span>
+            <input id="soundVolumeSetting" type="range" min="0" max="1" step="0.05">
+            <output id="soundVolumeValue" for="soundVolumeSetting"></output>
+          </label>
+        </div>
+        <p id="settingsError" class="error" role="alert"></p>
+        <button id="backFromSettings" class="back-button" type="button">BACK TO MENU</button>
+      </section>
+    </div>
 
     <section id="lobbyRoom" class="lobby-card room-panel" hidden>
       <div class="room-details">
@@ -30,7 +119,7 @@
         <p id="lobbyError" class="error" role="alert"></p>
       </div>
       <div class="qr-card">
-        <img id="roomQr"/>
+        <img id="roomQr" alt="Scan to open the ShadowBound controller"/>
       </div>
       <div class="lobby-hero-stage" aria-label="Four fighter lobby roster">
         <canvas id="lobbyParticles" width="1600" height="300" aria-hidden="true"></canvas>
@@ -45,6 +134,7 @@
           <h2>ROOM <span id="arenaRoomCode"></span></h2>
         </div>
         <strong id="phaseLabel" class="phase-label">LOBBY</strong>
+        <span id="pingStatus" class="ping-status" hidden>PING --</span>
       </header>
       <div class="arena-frame">
         <canvas id="arenaCanvas" width="1600" height="900" aria-label="ShadowBound four-player arena"></canvas>

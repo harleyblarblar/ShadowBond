@@ -3,6 +3,10 @@
   const colors = config.arena.fighterColors;
   const heroStates = {
     idle: "idle",
+    walk: "walk",
+    jump: "jump",
+    crouch: "crouch",
+    block: "block",
     walking: "walk",
     jumping: "jump",
     crouching: "crouch",
@@ -16,13 +20,12 @@
   };
 
   function heroState(fighter) {
+    if (heroStates[fighter.state]) return heroStates[fighter.state];
     if (!fighter.alive) return "defeat";
-    if (fighter.state === "attacking") {
-      return ["light", "heavy", "special"].includes(fighter.attackType)
-        ? fighter.attackType
-        : "idle";
+    if (fighter.state === "attacking" && ["light", "heavy", "special"].includes(fighter.attackType)) {
+      return fighter.attackType;
     }
-    return heroStates[fighter.state] || "idle";
+    return "idle";
   }
 
   class LobbyRosterRenderer {
@@ -164,6 +167,11 @@
       this.snapshots = [];
       this.interpolationDelayMs = 100;
       this.hudCards = [];
+      this.presentationSettings = { ...config.presentation.defaults };
+      this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.effects = [];
+      this.shakeUntil = 0;
+      this.shakeAmplitude = 0;
       this.buildHud();
       this.render = this.render.bind(this);
       requestAnimationFrame(this.render);
@@ -212,6 +220,40 @@
       if (this.snapshots.length > 12) this.snapshots.shift();
       this.updateHud(snapshot);
       this.updatePhase(snapshot);
+    }
+
+    setPresentationSettings(settings) {
+      this.presentationSettings = {
+        screenShake: settings.screenShake,
+        hitboxDebug: settings.hitboxDebug,
+        pingDisplay: settings.pingDisplay,
+        soundVolume: settings.soundVolume
+      };
+      if (!this.presentationSettings.screenShake) this.shakeUntil = 0;
+    }
+
+    playMatchEvent(event) {
+      if (!event || typeof event.type !== "string") return;
+      const now = performance.now();
+      if (["hit", "block", "ko"].includes(event.type)
+        && Number.isFinite(event.x) && Number.isFinite(event.y)) {
+        this.effects.push({
+          type: event.type,
+          x: event.x,
+          y: event.y,
+          damage: Number.isFinite(event.damage) ? event.damage : 0,
+          color: colors[(event.targetSlot || 1) - 1] || "#f4f4fa",
+          startedAt: now
+        });
+        if (this.effects.length > 32) this.effects.shift();
+      }
+
+      const shakeKey = event.type === "hit" ? event.attackType : event.type;
+      const amplitude = config.presentation.screenShakeAmplitude[shakeKey] || 0;
+      if (this.presentationSettings.screenShake && !this.reducedMotion.matches && amplitude > 0) {
+        this.shakeAmplitude = amplitude;
+        this.shakeUntil = now + config.presentation.screenShakeDurationMs;
+      }
     }
 
     updatePhase(snapshot) {
@@ -345,15 +387,119 @@
       });
     }
 
+    drawDebugHitboxes(context, snapshot) {
+      if (!this.presentationSettings.hitboxDebug) return;
+      for (const fighter of snapshot.fighters) {
+        if (!fighter) continue;
+        if (fighter.hurtbox) {
+          context.fillStyle = "rgba(255, 107, 120, 0.12)";
+          context.strokeStyle = "rgba(255, 107, 120, 0.8)";
+          context.fillRect(
+            fighter.hurtbox.x,
+            fighter.hurtbox.y,
+            fighter.hurtbox.width,
+            fighter.hurtbox.height
+          );
+          context.strokeRect(
+            fighter.hurtbox.x,
+            fighter.hurtbox.y,
+            fighter.hurtbox.width,
+            fighter.hurtbox.height
+          );
+        }
+        if (fighter.hitbox) {
+          context.fillStyle = "rgba(255, 220, 100, 0.2)";
+          context.strokeStyle = "#ffdc64";
+          context.fillRect(
+            fighter.hitbox.x,
+            fighter.hitbox.y,
+            fighter.hitbox.width,
+            fighter.hitbox.height
+          );
+          context.strokeRect(
+            fighter.hitbox.x,
+            fighter.hitbox.y,
+            fighter.hitbox.width,
+            fighter.hitbox.height
+          );
+        }
+      }
+    }
+
+    drawMatchEffects(context, now) {
+      const fullDuration = Math.max(
+        config.presentation.hitEffectDurationMs,
+        config.presentation.damageNumberDurationMs
+      );
+      this.effects = this.effects.filter((effect) => now - effect.startedAt < fullDuration);
+      for (const effect of this.effects) {
+        const age = now - effect.startedAt;
+        const ringProgress = Math.min(1, age / config.presentation.hitEffectDurationMs);
+        const numberProgress = Math.min(1, age / config.presentation.damageNumberDurationMs);
+        context.save();
+        context.globalAlpha = Math.max(0, 1 - ringProgress);
+        context.strokeStyle = effect.type === "block" ? "#b9dfff" : effect.color;
+        context.lineWidth = 5 * (1 - ringProgress) + 1;
+        context.beginPath();
+        context.arc(effect.x, effect.y, 14 + ringProgress * 38, 0, Math.PI * 2);
+        context.stroke();
+        const particleCount = config.presentation.hitEffectParticleCount;
+        for (let index = 0; index < particleCount; index += 1) {
+          const angle = index * Math.PI * 2 / particleCount;
+          const distance = 12 + ringProgress * 42;
+          context.fillStyle = index % 2 ? "#f5e9bb" : effect.color;
+          context.beginPath();
+          context.arc(
+            effect.x + Math.cos(angle) * distance,
+            effect.y + Math.sin(angle) * distance,
+            Math.max(1, 4 * (1 - ringProgress)),
+            0,
+            Math.PI * 2
+          );
+          context.fill();
+        }
+        context.restore();
+
+        if (effect.damage > 0 && age < config.presentation.damageNumberDurationMs) {
+          context.save();
+          context.globalAlpha = 1 - numberProgress;
+          context.textAlign = "center";
+          context.font = "800 26px Inter, system-ui, sans-serif";
+          context.fillStyle = effect.type === "block" ? "#c8e7ff" : "#fff3d4";
+          context.shadowColor = "#080a10";
+          context.shadowBlur = 8;
+          context.fillText(
+            `-${effect.damage}`,
+            effect.x,
+            effect.y - 22 - numberProgress * 42
+          );
+          context.restore();
+        }
+      }
+    }
+
     render(now) {
       const snapshot = this.interpolatedSnapshot(now);
       const context = this.context;
       context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      context.save();
+      if (!this.reducedMotion.matches
+        && this.presentationSettings.screenShake
+        && now < this.shakeUntil) {
+        const progress = (this.shakeUntil - now) / config.presentation.screenShakeDurationMs;
+        context.translate(
+          Math.sin(now * 0.05) * this.shakeAmplitude * progress,
+          Math.cos(now * 0.07) * this.shakeAmplitude * progress * 0.6
+        );
+      }
       this.drawBackground(context);
       if (snapshot) {
         for (const fighter of snapshot.fighters) this.drawFighter(context, fighter, now);
+        this.drawDebugHitboxes(context, snapshot);
         this.updatePhase(snapshot);
       }
+      this.drawMatchEffects(context, now);
+      context.restore();
       requestAnimationFrame(this.render);
     }
   }

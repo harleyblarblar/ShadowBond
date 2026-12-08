@@ -48,7 +48,11 @@ function createServer() {
     res.send(`window.SHADOWBOUND_GAME_CONFIG=${JSON.stringify({
       arena: config.arena,
       game: config.game,
-      room: { maxPlayers: config.room.maxPlayers },
+      room: {
+        maxPlayers: config.room.maxPlayers,
+        codeLength: config.room.codeLength,
+        codeAlphabet: config.room.codeAlphabet
+      },
       lobby: config.lobby,
       presentation: config.presentation,
       heroInfo: HERO_INFO
