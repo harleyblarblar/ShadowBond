@@ -5,12 +5,15 @@ const config = require("../shared/config");
 const { HERO_IDS } = require("../shared/constants");
 const { createFighter, stepRoom } = require("../server/simulation");
 
+let snapshotWaitSequence = 0;
+
 function waitForSnapshot(socket, predicate, timeoutMs = 3000) {
   return new Promise((resolve, reject) => {
+    const sequence = ++snapshotWaitSequence;
     let lastSnapshot = null;
     const timer = setTimeout(() => {
       socket.off("state:snapshot", onSnapshot);
-      reject(new Error(`Timed out waiting for state snapshot: ${JSON.stringify(lastSnapshot)}`));
+      reject(new Error(`Timed out waiting for state snapshot #${sequence}: ${JSON.stringify(lastSnapshot)}`));
     }, timeoutMs);
     const onSnapshot = (snapshot) => {
       lastSnapshot = snapshot;
@@ -36,6 +39,40 @@ function waitForRoomStatus(socket, predicate, timeoutMs = 3000) {
       resolve(status);
     };
     socket.on("room:status", onStatus);
+  });
+}
+
+function waitForNotice(socket, predicate, timeoutMs = 1000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off("error:notice", onNotice);
+      reject(new Error("Timed out waiting for error notice"));
+    }, timeoutMs);
+    const onNotice = (notice) => {
+      if (!predicate(notice)) return;
+      clearTimeout(timer);
+      socket.off("error:notice", onNotice);
+      resolve(notice);
+    };
+    socket.on("error:notice", onNotice);
+  });
+}
+
+function waitForMatchEvents(socket, predicate, timeoutMs = 3000) {
+  return new Promise((resolve, reject) => {
+    const events = [];
+    const timer = setTimeout(() => {
+      socket.off("match:event", onEvent);
+      reject(new Error(`Timed out waiting for match events: ${JSON.stringify(events)}`));
+    }, timeoutMs);
+    const onEvent = (event) => {
+      events.push(event);
+      if (!predicate(events)) return;
+      clearTimeout(timer);
+      socket.off("match:event", onEvent);
+      resolve(events);
+    };
+    socket.on("match:event", onEvent);
   });
 }
 
@@ -70,7 +107,8 @@ async function main() {
   config.room.lobbyDisconnectGraceMs = 300;
   config.room.matchDisconnectGraceMs = 300;
   config.game.countdownSeconds = 0.1;
-  const { server, roomManager } = createServer();
+  config.game.roundEndSeconds = 0.15;
+  const { server, roomManager, gameManager } = createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   const url = `http://127.0.0.1:${address.port}`;
@@ -407,6 +445,97 @@ async function main() {
       HERO_IDS[4]
     ]);
 
+    const combatRoom = roomManager.getRoom(created.roomCode);
+    const originalCombatPositions = combatRoom.game.fighters.map((fighter) => ({
+      x: fighter.x,
+      y: fighter.y,
+      velocityY: fighter.velocityY,
+      grounded: fighter.grounded,
+      platformId: fighter.platformId
+    }));
+    const combatTestPushRatio = config.game.softPushRatio;
+    config.game.softPushRatio = 0;
+    for (let index = 0; index < combatRoom.game.fighters.length; index += 1) {
+      const fighter = combatRoom.game.fighters[index];
+      if (!fighter) continue;
+      fighter.x = [500, 550, 590, 610][index];
+      fighter.y = config.arena.groundY;
+      fighter.velocityY = 0;
+      fighter.grounded = true;
+      fighter.platformId = null;
+      fighter.state = "idle";
+      fighter.crouching = false;
+      fighter.attackType = null;
+      fighter.hitstunRemainingMs = 0;
+    }
+    emitHeld(reconnectPlayer1, 300);
+    emitHeld(player2, 300, { block: true });
+    emitHeld(third, 300);
+    emitHeld(fifth, 300);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const attackEventsPromise = waitForMatchEvents(
+      host,
+      (events) => events.filter((event) => ["hit", "block"].includes(event.type)).length >= 3
+    );
+    reconnectPlayer1.emit("input:action", { seq: 301, action: "light" });
+    const attackEvents = await attackEventsPromise;
+    const resolvedAttackEvents = attackEvents.filter((event) => ["hit", "block"].includes(event.type));
+    assert.deepEqual(resolvedAttackEvents.map((event) => [event.type, event.targetSlot]), [
+      ["block", 2],
+      ["hit", 3],
+      ["hit", 4]
+    ], "one server-authoritative light attack must hit each in-range enemy once");
+    assert.equal(combatRoom.game.fighters[1].hp, config.game.maxHealth - Math.round(
+      config.game.attacks.light.damage * (1 - config.game.blockDamageReduction)
+    ));
+    assert.equal(combatRoom.game.fighters[2].hp, config.game.maxHealth - config.game.attacks.light.damage);
+    assert.equal(combatRoom.game.fighters[3].hp, config.game.maxHealth - config.game.attacks.light.damage);
+    assert.equal(combatRoom.game.fighters[0].meter, config.game.attacks.light.meterGain * 2);
+    config.game.softPushRatio = combatTestPushRatio;
+
+    const recoveryNoticePromise = waitForNotice(
+      reconnectPlayer1,
+      (notice) => notice.code === "ACTION_REJECTED"
+    );
+    reconnectPlayer1.emit("input:action", { seq: 302, action: "light" });
+    const recoveryNotice = await recoveryNoticePromise;
+    assert.match(recoveryNotice.message, /recovering|cooldown/i);
+    await new Promise((resolve) => setTimeout(resolve, config.game.attacks.light.cooldownMs + 100));
+    const meterNoticePromise = waitForNotice(
+      reconnectPlayer1,
+      (notice) => notice.code === "ACTION_REJECTED"
+    );
+    reconnectPlayer1.emit("input:action", { seq: 303, action: "special" });
+    const meterNotice = await meterNoticePromise;
+    assert.match(meterNotice.message, /full meter/i);
+    assert.equal(combatRoom.game.fighters[0].meter, config.game.attacks.light.meterGain * 2);
+
+    emitHeld(reconnectPlayer1, 310);
+    emitHeld(player2, 310);
+    emitHeld(third, 310);
+    emitHeld(fifth, 310);
+    for (let index = 0; index < combatRoom.game.fighters.length; index += 1) {
+      const fighter = combatRoom.game.fighters[index];
+      if (!fighter) continue;
+      fighter.x = originalCombatPositions[index].x;
+      fighter.y = originalCombatPositions[index].y;
+      fighter.velocityY = originalCombatPositions[index].velocityY;
+      fighter.grounded = originalCombatPositions[index].grounded;
+      fighter.platformId = originalCombatPositions[index].platformId;
+      fighter.hp = config.game.maxHealth;
+      fighter.meter = 0;
+      fighter.alive = true;
+      fighter.state = "idle";
+      fighter.crouching = false;
+      fighter.attackType = null;
+      fighter.attackElapsedMs = 0;
+      fighter.attackCooldowns = { light: 0, heavy: 0, special: 0 };
+      fighter.attackHitSlots = [];
+      fighter.attackProgress = 0;
+      fighter.hitstunRemainingMs = 0;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
     const roomForWallTest = roomManager.getRoom(created.roomCode);
     const wallTestFighter = roomForWallTest.game.fighters[0];
     const wallTestPlayer = roomForWallTest.players[0];
@@ -423,10 +552,10 @@ async function main() {
     wallTestFighter.x = originalX;
     wallTestPlayer.connected = wasConnected;
 
-    emitHeld(reconnectPlayer1, 200, { right: true });
-    emitHeld(player2, 1, { left: true });
-    emitHeld(third, 1, { left: true });
-    emitHeld(fifth, 1, { right: true });
+    emitHeld(reconnectPlayer1, 400, { right: true });
+    emitHeld(player2, 400, { left: true });
+    emitHeld(third, 400, { left: true });
+    emitHeld(fifth, 400, { right: true });
     const movedSnapshot = await waitForSnapshot(host, (snapshot) =>
       snapshot.phase === "fighting"
       && snapshot.fighters[0].x > fightingSnapshot.fighters[0].x
@@ -436,33 +565,135 @@ async function main() {
     );
     assert.ok(movedSnapshot.tick > fightingSnapshot.tick);
 
-    emitHeld(reconnectPlayer1, 201);
-    emitHeld(player2, 2);
-    emitHeld(third, 2);
-    emitHeld(fifth, 2);
-    const movedTowardPlatform = waitForSnapshot(host, (snapshot) =>
-      snapshot.phase === "fighting" && snapshot.fighters[0].x >= 290
+    const platformHeartbeat = setInterval(
+      () => reconnectPlayer1.emit("input:heartbeat"),
+      config.networking.heartbeatTimeoutMs / 2
     );
-    emitHeld(reconnectPlayer1, 202, { right: true });
-    await movedTowardPlatform;
-    emitHeld(reconnectPlayer1, 203);
-    reconnectPlayer1.emit("input:action", { seq: 204, action: "jump" });
-    const landedSnapshot = await waitForSnapshot(host, (snapshot) =>
-      snapshot.phase === "fighting"
-      && snapshot.fighters[0].grounded
-      && snapshot.fighters[0].platformId === "upper-left"
-    );
-    assert.equal(landedSnapshot.fighters[0].y, config.arena.platforms[0].y);
+    try {
+      emitHeld(reconnectPlayer1, 401);
+      emitHeld(player2, 401);
+      emitHeld(third, 401);
+      emitHeld(fifth, 401);
+      const movedTowardPlatform = waitForSnapshot(host, (snapshot) =>
+        snapshot.phase === "fighting" && snapshot.fighters[0].x >= 290
+      );
+      emitHeld(reconnectPlayer1, 402, { right: true });
+      await movedTowardPlatform;
+      emitHeld(reconnectPlayer1, 403);
+      reconnectPlayer1.emit("input:action", { seq: 404, action: "jump" });
+      const landedSnapshot = await waitForSnapshot(host, (snapshot) =>
+        snapshot.phase === "fighting"
+        && snapshot.fighters[0].grounded
+        && snapshot.fighters[0].platformId === "upper-left"
+      );
+      assert.equal(landedSnapshot.fighters[0].y, config.arena.platforms[0].y);
 
-    emitHeld(reconnectPlayer1, 205, { crouch: true });
-    const droppedSnapshot = await waitForSnapshot(host, (snapshot) =>
-      snapshot.phase === "fighting"
-      && snapshot.fighters[0].y > config.arena.platforms[0].y + config.arena.platforms[0].height
-      && snapshot.fighters[0].platformId !== "upper-left"
-    );
-    assert.equal(droppedSnapshot.fighters[0].grounded, false);
+      emitHeld(reconnectPlayer1, 405, { crouch: true });
+      const droppedSnapshot = await waitForSnapshot(host, (snapshot) =>
+        snapshot.phase === "fighting"
+        && snapshot.fighters[0].y > config.arena.platforms[0].y + config.arena.platforms[0].height
+        && snapshot.fighters[0].platformId !== "upper-left"
+      );
+      assert.equal(droppedSnapshot.fighters[0].grounded, false);
+      emitHeld(reconnectPlayer1, 406);
+    } finally {
+      clearInterval(platformHeartbeat);
+    }
 
-    emitHeld(fifth, 3, { right: true });
+    async function winRoundWithLight(sequence) {
+      const activeRoom = roomManager.getRoom(created.roomCode);
+      const originalPushRatio = config.game.softPushRatio;
+      config.game.softPushRatio = 0;
+      try {
+        const xPositions = [500, 530, 560, 590];
+        for (let index = 0; index < activeRoom.game.fighters.length; index += 1) {
+          const fighter = activeRoom.game.fighters[index];
+          if (!fighter) continue;
+          fighter.x = xPositions[index];
+          fighter.y = config.arena.groundY;
+          fighter.velocityY = 0;
+          fighter.grounded = true;
+          fighter.platformId = null;
+          fighter.state = "idle";
+          fighter.crouching = false;
+          fighter.alive = true;
+          fighter.hp = index === 0 ? config.game.maxHealth : config.game.attacks.light.damage;
+          fighter.meter = 0;
+          fighter.attackType = null;
+          fighter.attackElapsedMs = 0;
+          fighter.attackCooldowns = { light: 0, heavy: 0, special: 0 };
+          fighter.attackHitSlots = [];
+          fighter.attackProgress = 0;
+          fighter.hitstunRemainingMs = 0;
+          fighter.attackFacing = 1;
+        }
+        emitHeld(reconnectPlayer1, sequence);
+        emitHeld(player2, sequence);
+        emitHeld(third, sequence);
+        emitHeld(fifth, sequence);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        const roundEndPromise = waitForSnapshot(
+          host,
+          (snapshot) => snapshot.phase === "roundEnd"
+            && snapshot.roundResult?.winnerSlot === 1
+            && snapshot.round === activeRoom.game.round
+        );
+        reconnectPlayer1.emit("input:action", { seq: sequence + 1, action: "light" });
+        const endedRound = await roundEndPromise;
+        assert.deepEqual(endedRound.fighters.slice(1).map((fighter) => fighter.hp), [0, 0, 0]);
+        assert.equal(endedRound.score[0], activeRoom.game.score[0]);
+        return endedRound;
+      } finally {
+        config.game.softPushRatio = originalPushRatio;
+      }
+    }
+
+    const firstBotRound = await winRoundWithLight(500);
+    assert.equal(firstBotRound.round, 1);
+    const secondRoundStart = await waitForSnapshot(
+      host,
+      (snapshot) => snapshot.phase === "fighting" && snapshot.round === 2
+    );
+    assert.equal(secondRoundStart.score[0], 1);
+    const secondBotRound = await winRoundWithLight(510);
+    assert.equal(secondBotRound.score[0], 2);
+    const completedMatch = await waitForSnapshot(
+      host,
+      (snapshot) => snapshot.phase === "matchEnd"
+    );
+    assert.equal(completedMatch.winnerSlot, 1);
+    assert.equal(completedMatch.draw, false);
+
+    const hostRematch = await emitAck(host, "host:rematch");
+    assert.equal(hostRematch.ok, true, "the host can rematch after match end");
+    const hostRematchStart = await waitForSnapshot(
+      host,
+      (snapshot) => snapshot.phase === "countdown" && snapshot.round === 1
+    );
+    assert.deepEqual(hostRematchStart.score, [0, 0, 0, 0]);
+    assert.ok(hostRematchStart.fighters.filter(Boolean).every((fighter) => fighter.hp === config.game.maxHealth));
+    const firstReadyRematchRound = await waitForSnapshot(
+      host,
+      (snapshot) => snapshot.phase === "fighting" && snapshot.round === 1
+    );
+    assert.deepEqual(firstReadyRematchRound.score, [0, 0, 0, 0]);
+    await winRoundWithLight(520);
+    await waitForSnapshot(host, (snapshot) => snapshot.phase === "fighting" && snapshot.round === 2);
+    await winRoundWithLight(530);
+    await waitForSnapshot(host, (snapshot) => snapshot.phase === "matchEnd");
+    const playersReadyForRematch = waitForRoomStatus(
+      host,
+      (nextStatus) => nextStatus.phase === "countdown"
+        && nextStatus.players.every((player) => !player.ready)
+    );
+    reconnectPlayer1.emit("player:ready", { ready: true });
+    player2.emit("player:ready", { ready: true });
+    third.emit("player:ready", { ready: true });
+    fifth.emit("player:ready", { ready: true });
+    await playersReadyForRematch;
+
+    await waitForSnapshot(host, (snapshot) => snapshot.phase === "fighting" && snapshot.round === 1);
+    emitHeld(fifth, 540, { right: true });
     const disconnectedStatus = new Promise((resolve) => {
       const onStatus = (nextStatus) => {
         const player = nextStatus.players.find((item) => item.slot === 4);

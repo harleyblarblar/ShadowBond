@@ -50,12 +50,23 @@
         <canvas id="arenaCanvas" width="1600" height="900" aria-label="ShadowBound four-player arena"></canvas>
       </div>
       <div id="arenaHud" class="arena-hud"></div>
+      <section id="matchResult" class="match-result" hidden aria-live="polite">
+        <div>
+          <h3 id="matchResultTitle"></h3>
+          <p id="matchResultScore"></p>
+        </div>
+        <div class="match-result-actions">
+          <p id="matchResultError" class="error" role="alert"></p>
+          <button id="hostRematch" class="primary-button" type="button">REMATCH</button>
+        </div>
+      </section>
     </section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/game-config.js"></script>
   <script src="/js/heroes.js"></script>
+  <script src="/js/heroes-fx.js"></script>
   <script src="/js/arena.js"></script>
   <script src="/js/host.js"></script>
 </body>

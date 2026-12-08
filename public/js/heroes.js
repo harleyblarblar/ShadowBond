@@ -7,11 +7,11 @@
   'use strict';
   const IDS = ['warden', 'veil', 'ember', 'thorn', 'grim'];
   const H = {
-    warden: { name: 'Warden', body: '#5d7691', dark: '#2b3a4e', accent: '#8fc4ff', skin: '#cdb9a0', head: 'helm', weapon: 'sword', off: 0.8, pauldron: true },
-    veil: { name: 'Veil', body: '#4a3a6b', dark: '#1d1630', accent: '#b78cff', skin: '#cbb8c9', head: 'hood', weapon: 'dagger', off: 0.2, cloak: '#2a1f45', twin: true },
-    ember: { name: 'Ember', body: '#8a4630', dark: '#2e150f', accent: '#ff9a3c', skin: '#d8b494', head: 'hat', weapon: 'staff', off: 1.5, cloak: '#4a2016' },
-    thorn: { name: 'Thorn', body: '#3f6b4a', dark: '#16291b', accent: '#7dffa0', skin: '#b9a07a', head: 'horns', weapon: 'spear', off: -0.1 },
-    grim: { name: 'Grim', body: '#3c4a52', dark: '#12181c', accent: '#6ff2e0', skin: '#e8e6dc', head: 'skull', weapon: 'scythe', off: 1.3, cloak: '#1c262b' },
+    warden: { name: 'Warden', sp: 'Citadel Wave', body: '#5d7691', dark: '#2b3a4e', accent: '#8fc4ff', skin: '#cdb9a0', head: 'helm', weapon: 'sword', off: 0.8, pauldron: true },
+    veil: { name: 'Veil', sp: 'Umbral Barrage', body: '#4a3a6b', dark: '#1d1630', accent: '#b78cff', skin: '#cbb8c9', head: 'hood', weapon: 'dagger', off: 0.2, cloak: '#2a1f45', twin: true },
+    ember: { name: 'Ember', sp: 'Inferno', body: '#8a4630', dark: '#2e150f', accent: '#ff9a3c', skin: '#d8b494', head: 'hat', weapon: 'staff', off: 1.5, cloak: '#4a2016' },
+    thorn: { name: 'Thorn', sp: 'Thornstorm', body: '#3f6b4a', dark: '#16291b', accent: '#7dffa0', skin: '#b9a07a', head: 'horns', weapon: 'spear', off: -0.1 },
+    grim: { name: 'Grim', sp: 'Soul Harvest', body: '#3c4a52', dark: '#12181c', accent: '#6ff2e0', skin: '#e8e6dc', head: 'skull', weapon: 'scythe', off: 1.3, cloak: '#1c262b' },
   };
   const OUT = '#05060a', T1 = 56, T2 = 56, A1 = 36, A2 = 36, TORSO = 66, HR = 21;
   const lerp = (a, b, k) => a + (b - a) * k;
@@ -19,7 +19,7 @@
   const ease = (k) => { k = cl(k); return k * k * (3 - 2 * k); };
 
   // Angles are radians from "straight down"; positive swings toward the facing direction.
-  function pose(state, t, p) {
+  function pose(state, t, p, id) {
     const P = { fa: [0.5, 1.3], ba: [0.2, 1.1], fl: [0.18, -0.25], bl: [-0.22, -0.2], lean: 0, tilt: 0, bob: Math.sin(t * 2.6) * 1.5, free: false, rot: 0, wr: 0, aura: 0, shield: false };
     if (state === 'walk') {
       const w = Math.sin(t * 10);
@@ -50,7 +50,28 @@
     } else if (state === 'defeat') {
       P.rot = ease(p) * 1.4; P.fa = [0.3, 0.5]; P.ba = [-0.2, 0.5]; P.fl = [0.3, -0.3]; P.bl = [-0.1, -0.2]; P.bob = 0; P.tilt = -0.2;
     }
+    tweak(P, id, state, p);
     return P;
+  }
+
+  // Hero-specific special poses and unique death animations.
+  function tweak(P, id, st, p) {
+    if (st === 'defeat') {
+      const k = ease(p), kn = ease(p / 0.45);
+      if (id === 'warden') { P.fl = [lerp(0.18, 1.2, kn), lerp(-0.25, -2.2, kn)]; P.bl = [lerp(-0.22, 0.4, kn), lerp(-0.2, -1.9, kn)]; P.lean = 18 * kn; P.tilt = 0.35 * kn; P.fa = [0.6, 0.9]; P.ba = [0.3, 0.9]; P.wr = -1.3 * kn; P.rot = -1.45 * ease((p - 0.45) / 0.55); }
+      else if (id === 'veil') { P.fl = [0.8, -1.5]; P.bl = [0.3, -1.3]; P.lean = 12 * kn; P.rot = 0; P.alpha = 1 - ease((p - 0.3) / 0.5); }
+      else if (id === 'ember') { P.rot = 1.4 * ease(p / 0.6); P.alpha = 1 - 0.45 * k; }
+      else if (id === 'thorn') { P.fl = [lerp(0.18, 1.1, kn), lerp(-0.25, -2.0, kn)]; P.bl = [0.3, -1.6 * kn]; P.fa = [1.2, 0.3]; P.rot = 1.1 * ease((p - 0.35) / 0.65); P.sink = 18 * k; }
+      else if (id === 'grim') { P.rot = 1.45 * ease(p / 0.35); P.alpha = 1 - 0.4 * k; P.wr = 1.5 * k; }
+      return;
+    }
+    if (st !== 'special') return;
+    const ch = p < 0.3;
+    if (id === 'warden') { P.fa = ch ? [2.9, 0.2] : [1.7, 0.1]; P.ba = P.fa.slice(); P.lean = ch ? -8 : 16; P.wr = ch ? 0.3 : -1.9; }
+    else if (id === 'veil') { P.lean = 28; P.fl = [1.0, -0.4]; P.bl = [-1.0, -0.2]; P.fa = [-0.9, 0.3]; P.ba = [-1.1, 0.3]; P.wr = 0; }
+    else if (id === 'ember') { P.fa = ch ? [2.9, 0.1] : [1.5, 0.1]; P.ba = P.fa.slice(); P.bob = ch ? -10 * (p / 0.3) : 0; }
+    else if (id === 'thorn') { P.fl = [0.9, -1.5]; P.bl = [-0.5, -1.0]; P.lean = 22; P.fa = ch ? [2.6, 0.2] : [1.0, 0.3]; P.wr = ch ? 0.4 : -1.3; }
+    else if (id === 'grim') { P.fa = [2.0, 0.2]; P.ba = [1.8, 0.3]; P.wr = Math.max(0, p - 0.15) * 22; P.lean = 8; }
   }
 
   const lim = (x, y, a1, a2, l1, l2) => {
@@ -136,10 +157,14 @@
 
   function draw(c, id, o) {
     const d = H[id] || H.warden, st = o.state || 'idle', t = o.t || 0, p = o.p || 0;
-    const P = pose(st, t, p), sway = Math.sin(t * 3) * 4;
-    c.save(); c.translate(o.x, o.y); c.scale(o.facing < 0 ? -1 : 1, 1);
+    const P = pose(st, t, p, id), sway = Math.sin(t * 3) * 4;
+    if (id === 'grim' && st === 'defeat' && !o.ghost) draw(c, id, { x: o.x + Math.sin(t * 3) * 8, y: o.y - p * 170, facing: o.facing, state: 'idle', t, p: 0, ghost: true, alpha: 0.35 * (1 - p), fx: false });
+    c.save(); if (o.alpha !== undefined) c.globalAlpha = o.alpha;
+    c.translate(o.x, o.y); c.scale(o.facing < 0 ? -1 : 1, 1);
     if (o.ring) { c.strokeStyle = o.ring; c.lineWidth = 3; c.beginPath(); c.ellipse(0, 0, 46, 9, 0, 0, 6.2832); c.stroke(); }
+    c.save(); if (P.sink) c.translate(0, P.sink);
     if (P.rot) c.rotate(-P.rot);
+    if (P.alpha !== undefined) c.globalAlpha = (o.alpha === undefined ? 1 : o.alpha) * Math.max(0, P.alpha);
     const ext = (a) => T1 * Math.cos(a[0]) + T2 * Math.cos(a[0] + a[1]);
     const hy = (P.free ? -112 : -Math.max(ext(P.fl), ext(P.bl))) + P.bob, hx = P.lean * 0.4;
     const sx = hx + P.lean, sy = hy - TORSO, headX = sx + 3 + P.tilt * 8, headY = sy - HR - 6;
@@ -166,8 +191,10 @@
       c.beginPath(); c.arc(sx + 20, hy - 40, 78, -1.0, 1.0); c.stroke();
     }
     c.restore();
+    if (root.HeroFx && o.fx !== false) root.HeroFx.draw(c, id, st, p, t, d.accent, P);
+    c.restore();
   }
 
-  const api = { ids: IDS, info: (id) => ({ id, name: (H[id] || H.warden).name, accent: (H[id] || H.warden).accent }), draw };
+  const api = { ids: IDS, info: (id) => ({ id, name: (H[id] || H.warden).name, special: (H[id] || H.warden).sp, accent: (H[id] || H.warden).accent }), draw };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Heroes = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -50,6 +50,7 @@ function createServer() {
       game: config.game,
       room: { maxPlayers: config.room.maxPlayers },
       lobby: config.lobby,
+      presentation: config.presentation,
       heroInfo: HERO_INFO
     })};`);
   });

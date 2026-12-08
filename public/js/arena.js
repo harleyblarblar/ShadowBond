@@ -191,10 +191,13 @@
         meter.className = "fighter-meter";
         const meterFill = document.createElement("span");
         meter.append(meterFill);
+        const score = document.createElement("small");
+        score.className = "fighter-hud-score";
+        score.textContent = "ROUNDS 0";
         header.append(name, status);
-        card.append(header, health, meter);
+        card.append(header, health, meter, score);
         this.hudElement.append(card);
-        this.hudCards.push({ name, status, healthFill, meterFill });
+        this.hudCards.push({ name, status, healthFill, meterFill, score });
       }
     }
 
@@ -216,6 +219,18 @@
         this.phaseElement.textContent = "HOST DISCONNECTED · PAUSED";
       } else if (snapshot.phase === "countdown") {
         this.phaseElement.textContent = `FIGHT BEGINS IN ${Math.ceil(snapshot.timer)}`;
+      } else if (snapshot.phase === "roundEnd" && snapshot.roundResult) {
+        const winner = this.players.get(snapshot.roundResult.winnerSlot);
+        this.phaseElement.textContent = snapshot.roundResult.draw
+          ? `ROUND ${snapshot.round} · DRAW`
+          : `ROUND ${snapshot.round} · ${winner?.name || `P${snapshot.roundResult.winnerSlot}`} WINS`;
+      } else if (snapshot.suddenDeath) {
+        this.phaseElement.textContent = "SUDDEN DEATH";
+      } else if (snapshot.phase === "matchEnd") {
+        const winner = this.players.get(snapshot.winnerSlot);
+        this.phaseElement.textContent = snapshot.draw
+          ? "MATCH DRAW"
+          : `${winner?.name || `P${snapshot.winnerSlot}`} WINS`;
       } else if (snapshot.phase === "fighting") {
         const minutes = Math.floor(snapshot.timer / 60);
         const seconds = Math.floor(snapshot.timer % 60).toString().padStart(2, "0");
@@ -243,6 +258,7 @@
         const meter = fighter ? Math.max(0, Math.min(1, fighter.meter / config.game.maxMeter)) : 0;
         card.healthFill.style.width = `${hp * 100}%`;
         card.meterFill.style.width = `${meter * 100}%`;
+        card.score.textContent = `ROUNDS ${snapshot?.score?.[i] || 0}`;
       }
     }
 

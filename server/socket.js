@@ -139,9 +139,16 @@ function setupSocket(io, roomManager, gameManager) {
       if (!room) return;
       const player = room.players[socket.data.playerSlot - 1];
       if (!player || player.socketId !== socket.id) return;
-      gameManager.setReady(room, player, payload.ready);
+      if (!gameManager.setReady(room, player, payload.ready)) {
+        socket.emit("error:notice", {
+          code: ERROR_CODES.ACTION_REJECTED,
+          message: "READY is only available in the lobby or after a match"
+        });
+        return;
+      }
       roomManager.touch(room);
       io.to(room.code).emit("room:status", roomManager.status(room));
+      gameManager.emitSnapshot(room);
     });
 
     socket.on("lobby:emote", (payload, ack) => {
@@ -249,12 +256,30 @@ function setupSocket(io, roomManager, gameManager) {
       if (payload.seq <= (player.lastSequence || 0)) return;
       player.lastSequence = payload.seq;
       player.heartbeatAt = Date.now();
-      gameManager.handleAction(room, player, payload.action);
+      const result = gameManager.handleAction(room, player, payload.action);
+      if (!result.ok) {
+        socket.emit("error:notice", {
+          code: ERROR_CODES.ACTION_REJECTED,
+          message: result.reason
+        });
+      }
     });
 
-    socket.on("host:rematch", () => {
+    socket.on("host:rematch", (ack) => {
+      if (typeof ack !== "function") return;
       const room = socket.data.hostRoomCode ? roomManager.getRoom(socket.data.hostRoomCode) : null;
-      if (room) roomManager.touch(room);
+      if (!room || room.hostSocketId !== socket.id || !room.hostConnected) {
+        ack({ error: { code: ERROR_CODES.INVALID_SESSION, message: "Invalid host session" } });
+        return;
+      }
+      if (!gameManager.rematch(room)) {
+        ack({ error: { code: ERROR_CODES.ACTION_REJECTED, message: "A rematch is only available after a match" } });
+        return;
+      }
+      roomManager.touch(room);
+      ack({ ok: true });
+      io.to(room.code).emit("room:status", roomManager.status(room));
+      gameManager.emitSnapshot(room);
     });
 
     socket.on("disconnect", () => {
@@ -282,6 +307,21 @@ function setupSocket(io, roomManager, gameManager) {
         if (player && player.socketId === socket.id) {
           roomManager.markPlayerDisconnected(room, player, () => {
             io.to(room.code).emit("room:status", roomManager.status(room));
+            const fighter = room.game && room.game.fighters[player.slot - 1];
+            if (fighter && room.game.phase !== "lobby") {
+              const wasAlive = fighter.alive;
+              io.to(room.code).emit("match:event", {
+                type: "ko",
+                targetSlot: player.slot,
+                reason: "disconnect",
+                x: fighter.x,
+                y: fighter.y
+              });
+              if (wasAlive) {
+                fighter.defeatElapsedMs = 0;
+              }
+              gameManager.emitSnapshot(room);
+            }
           });
           roomManager.touch(room);
           io.to(room.code).emit("room:status", roomManager.status(room));

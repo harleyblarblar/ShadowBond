@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node server/index.js",
-    "test": "node tests/multiplayer-bots.js"
+    "test": "node tests/combat.test.js && node tests/multiplayer-bots.js"
   },
   "engines": {
     "node": ">=18"

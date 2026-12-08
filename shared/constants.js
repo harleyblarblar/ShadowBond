@@ -17,7 +17,8 @@ module.exports = Object.freeze({
     NOT_READY: "NOT_READY",
     MATCH_IN_PROGRESS: "MATCH_IN_PROGRESS",
     INVALID_PAYLOAD: "INVALID_PAYLOAD",
-    RATE_LIMITED: "RATE_LIMITED"
+    RATE_LIMITED: "RATE_LIMITED",
+    ACTION_REJECTED: "ACTION_REJECTED"
   }),
   PHASES: Object.freeze({
     LOBBY: "lobby",

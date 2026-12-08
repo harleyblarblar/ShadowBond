@@ -1,5 +1,11 @@
 const config = require("../shared/config");
 const { PHASES } = require("../shared/constants");
+const {
+  getAttackHitbox,
+  getHurtbox,
+  initializeCombatState,
+  stepCombat
+} = require("./combat");
 
 function createFighter(player) {
   const spawn = player.spawn;
@@ -13,14 +19,17 @@ function createFighter(player) {
     state: "idle",
     attackType: null,
     attackProgress: 0,
+    defeatElapsedMs: 0,
     hp: config.game.maxHealth,
     meter: 0,
     alive: true,
     grounded: true,
     platformId: spawn.platformId,
     dropThroughElapsedMs: 0,
-    dropThroughPlatformId: null
+    dropThroughPlatformId: null,
+    crouching: false
   };
+  initializeCombatState(fighter);
   clampFighter(fighter);
   return fighter;
 }
@@ -33,12 +42,18 @@ function createGameState() {
     countdownRemaining: 0,
     round: 1,
     score: Array(config.room.maxPlayers).fill(0),
-    fighters: Array(config.room.maxPlayers).fill(null)
+    fighters: Array(config.room.maxPlayers).fill(null),
+    roundResult: null,
+    roundAdvance: null,
+    suddenDeath: false,
+    suddenDeathSlots: [],
+    winnerSlot: null,
+    draw: false
   };
 }
 
 function activeHurtbox(fighter) {
-  return fighter.state === "crouching"
+  return fighter.crouching
     ? config.game.crouchingHurtbox
     : config.game.standingHurtbox;
 }
@@ -64,7 +79,7 @@ function verticalOverlap(a, b) {
 
 function updateFacing(fighters) {
   for (const fighter of fighters) {
-    if (!fighter || !fighter.alive) continue;
+    if (!fighter || !fighter.alive || fighter.attackType) continue;
     let nearest = null;
     let nearestDistance = Infinity;
     for (const enemy of fighters) {
@@ -112,11 +127,20 @@ function applySoftPush(fighters, players) {
 
 function moveFighter(room, player, fighter, dt) {
   if (!fighter.alive || !player.connected || room.paused) return;
+  if (fighter.hitstunRemainingMs > 0) {
+    fighter.state = "hit";
+    return;
+  }
+  if (fighter.attackType) {
+    fighter.state = "attacking";
+    return;
+  }
   const input = player.heldInputs || {};
   const crouching = input.crouch === true;
   const blocking = input.block === true;
   const direction = input.left === input.right ? 0 : input.left ? -1 : 1;
   const previousY = fighter.y;
+  fighter.crouching = crouching;
 
   if (fighter.grounded && fighter.platformId && crouching) {
     fighter.dropThroughElapsedMs += dt * 1000;
@@ -188,10 +212,182 @@ function moveFighter(room, player, fighter, dt) {
   else fighter.state = "idle";
 }
 
-function stepRoom(room, dt) {
+function clearFighterAction(fighter) {
+  fighter.attackType = null;
+  fighter.attackElapsedMs = 0;
+  fighter.attackHitSlots = [];
+  fighter.attackPresentationType = null;
+  fighter.attackPresentationRemainingMs = 0;
+  fighter.attackProgress = 0;
+  fighter.hitstunRemainingMs = 0;
+  fighter.hitstunDurationMs = 0;
+  fighter.state = "idle";
+}
+
+function finishMatch(room, winnerSlot, onMatchEvent) {
+  const game = room.game;
+  if (game.phase === PHASES.MATCH_END) return;
+  game.phase = PHASES.MATCH_END;
+  game.timer = 0;
+  game.countdownRemaining = 0;
+  game.winnerSlot = winnerSlot || null;
+  game.draw = !winnerSlot;
+  game.roundResult = null;
+  game.roundAdvance = null;
+  game.suddenDeath = false;
+  game.suddenDeathSlots = [];
+  for (const fighter of game.fighters) {
+    if (!fighter) continue;
+    const alreadyDefeated = fighter.state === "defeat";
+    const defeatElapsedMs = fighter.defeatElapsedMs;
+    clearFighterAction(fighter);
+    fighter.state = winnerSlot === fighter.slot ? "victory" : "defeat";
+    if (fighter.state === "defeat") {
+      fighter.defeatElapsedMs = alreadyDefeated ? defeatElapsedMs : 0;
+    }
+  }
+  onMatchEvent({
+    type: "matchEnd",
+    winnerSlot: game.winnerSlot,
+    draw: game.draw,
+    score: [...game.score],
+    round: game.round
+  });
+}
+
+function resolveRound(room, winnerSlot, reason, onMatchEvent) {
+  const game = room.game;
+  if (game.phase !== PHASES.FIGHTING) return;
+  if (winnerSlot) game.score[winnerSlot - 1] += 1;
+  game.roundResult = {
+    round: game.round,
+    winnerSlot: winnerSlot || null,
+    draw: !winnerSlot,
+    reason
+  };
+  game.roundAdvance = winnerSlot && game.score[winnerSlot - 1] >= config.game.winsToMatch
+    ? { type: "matchEnd", winnerSlot }
+    : null;
+  game.phase = PHASES.ROUND_END;
+  game.timer = config.game.roundEndSeconds;
+  for (const fighter of game.fighters) {
+    if (!fighter) continue;
+    clearFighterAction(fighter);
+    fighter.state = winnerSlot === fighter.slot
+      ? "victory"
+      : fighter.alive ? "idle" : "defeat";
+  }
+  onMatchEvent({
+    type: "roundEnd",
+    ...game.roundResult,
+    score: [...game.score]
+  });
+}
+
+function resetRoundFighter(player) {
+  const fighter = createFighter(player);
+  if (player.forfeited) {
+    fighter.alive = false;
+    fighter.hp = 0;
+    fighter.state = "defeat";
+  }
+  return fighter;
+}
+
+function beginRound(room, onMatchEvent, suddenDeathSlots = null) {
+  const game = room.game;
+  if (suddenDeathSlots) {
+    game.suddenDeath = true;
+    game.suddenDeathSlots = [...suddenDeathSlots];
+    game.round = config.game.maxRounds + 1;
+  } else {
+    game.suddenDeath = false;
+    game.suddenDeathSlots = [];
+    game.round += 1;
+  }
+  game.roundResult = null;
+  game.roundAdvance = null;
+  game.winnerSlot = null;
+  game.draw = false;
+  for (let index = 0; index < game.fighters.length; index += 1) {
+    const player = room.players[index];
+    if (!player) {
+      game.fighters[index] = null;
+      continue;
+    }
+    const fighter = resetRoundFighter(player);
+    if (suddenDeathSlots && !suddenDeathSlots.includes(fighter.slot)) {
+      fighter.alive = false;
+      fighter.hp = 0;
+      fighter.state = "defeat";
+    }
+    game.fighters[index] = fighter;
+  }
+  game.phase = PHASES.COUNTDOWN;
+  game.countdownRemaining = config.game.countdownSeconds;
+  game.timer = game.countdownRemaining;
+  if (suddenDeathSlots) {
+    onMatchEvent({ type: "suddenDeath", slots: [...suddenDeathSlots], score: [...game.score] });
+  }
+}
+
+function startSuddenDeath(room, onMatchEvent) {
+  const game = room.game;
+  const highestScore = Math.max(...game.score);
+  const tiedSlots = game.score
+    .map((score, index) => ({ score, slot: index + 1, player: room.players[index] }))
+    .filter((entry) => entry.score === highestScore && entry.player && !entry.player.forfeited)
+    .map((entry) => entry.slot);
+  if (tiedSlots.length === 1) {
+    finishMatch(room, tiedSlots[0], onMatchEvent);
+    return;
+  }
+  if (tiedSlots.length === 0) {
+    finishMatch(room, null, onMatchEvent);
+    return;
+  }
+  beginRound(room, onMatchEvent, tiedSlots);
+}
+
+function advanceRoundEnd(room, dt, onMatchEvent) {
+  const game = room.game;
+  game.timer = Math.max(0, game.timer - dt);
+  if (game.timer > 0) return;
+  if (game.roundAdvance?.type === "matchEnd") {
+    finishMatch(room, game.roundAdvance.winnerSlot, onMatchEvent);
+  } else if (game.round >= config.game.maxRounds) {
+    startSuddenDeath(room, onMatchEvent);
+  } else {
+    beginRound(room, onMatchEvent);
+  }
+}
+
+function resolveTimeoutWinner(fighters) {
+  const present = fighters.filter(Boolean);
+  if (!present.length) return null;
+  const highestHealth = Math.max(...present.map((fighter) => fighter.hp));
+  const leaders = present.filter((fighter) => fighter.hp === highestHealth);
+  return leaders.length === 1 ? leaders[0].slot : null;
+}
+
+function advanceDefeatAnimations(fighters, dt) {
+  const durationMs = config.presentation.defeatAnimationMs;
+  for (const fighter of fighters) {
+    if (!fighter || fighter.state !== "defeat") continue;
+    fighter.defeatElapsedMs = Math.min(durationMs, fighter.defeatElapsedMs + dt * 1000);
+  }
+}
+
+function stepRoom(room, dt, emitMatchEvent = () => {}) {
   const game = room.game;
   if (!game || room.paused) return;
   game.tick += 1;
+  advanceDefeatAnimations(game.fighters, dt);
+
+  if (game.phase === PHASES.ROUND_END) {
+    advanceRoundEnd(room, dt, emitMatchEvent);
+    return;
+  }
 
   if (game.phase === PHASES.COUNTDOWN) {
     game.countdownRemaining = Math.max(0, game.countdownRemaining - dt);
@@ -205,7 +401,16 @@ function stepRoom(room, dt) {
   }
 
   if (game.phase !== PHASES.FIGHTING) return;
-  game.timer = Math.max(0, game.timer - dt);
+  if (!game.suddenDeath) game.timer = Math.max(0, game.timer - dt);
+  stepCombat(game.fighters, room.players, dt, (event) => {
+    emitMatchEvent(event);
+    if (game.suddenDeath && event.type === "hit") {
+      finishMatch(room, event.attackerSlot, emitMatchEvent);
+      return false;
+    }
+    return game.phase === PHASES.FIGHTING;
+  });
+  if (game.phase !== PHASES.FIGHTING) return;
   for (let i = 0; i < game.fighters.length; i += 1) {
     const player = room.players[i];
     const fighter = game.fighters[i];
@@ -215,6 +420,54 @@ function stepRoom(room, dt) {
   }
   applySoftPush(game.fighters, room.players);
   updateFacing(game.fighters);
+
+  const alive = game.fighters.filter((fighter) => fighter && fighter.alive);
+  if (game.suddenDeath && alive.length <= 1) {
+    finishMatch(room, alive[0] ? alive[0].slot : null, emitMatchEvent);
+  } else if (!game.suddenDeath && (alive.length <= 1 || game.timer === 0)) {
+    const winnerSlot = alive.length <= 1
+      ? alive[0]?.slot || null
+      : resolveTimeoutWinner(game.fighters);
+    resolveRound(room, winnerSlot, game.timer === 0 ? "timeout" : "elimination", emitMatchEvent);
+  }
+}
+
+function snapshotHeroState(fighter) {
+  if (fighter.state === "attacking") {
+    return ["light", "heavy", "special"].includes(fighter.attackType)
+      ? fighter.attackType
+      : "idle";
+  }
+  if (fighter.attackPresentationRemainingMs > 0
+    && ["light", "heavy", "special"].includes(fighter.attackPresentationType)) {
+    return fighter.attackPresentationType;
+  }
+  const states = {
+    walking: "walk",
+    jumping: "jump",
+    crouching: "crouch",
+    blocking: "block"
+  };
+  return states[fighter.state] || fighter.state;
+}
+
+function normalizedProgress(progress) {
+  if (!Number.isFinite(progress)) return 0;
+  return Math.max(0, Math.min(1, Math.round(progress * 1000) / 1000));
+}
+
+function snapshotAnimationProgress(fighter, state) {
+  if (["light", "heavy", "special"].includes(state)) {
+    if (fighter.attackType === null && fighter.attackPresentationRemainingMs > 0) return 1;
+    return normalizedProgress(fighter.attackProgress || 0);
+  }
+  if (state === "hit" && fighter.hitstunDurationMs > 0) {
+    return normalizedProgress(1 - fighter.hitstunRemainingMs / fighter.hitstunDurationMs);
+  }
+  if (state === "defeat" && config.presentation.defeatAnimationMs > 0) {
+    return normalizedProgress(fighter.defeatElapsedMs / config.presentation.defeatAnimationMs);
+  }
+  return 0;
 }
 
 function createSnapshot(room) {
@@ -226,24 +479,33 @@ function createSnapshot(room) {
     round: game.round,
     score: [...game.score],
     paused: room.paused,
-    fighters: game.fighters.map((fighter) => fighter && ({
-      slot: fighter.slot,
-      heroId: fighter.heroId,
-      x: fighter.x,
-      y: fighter.y,
-      facing: fighter.facing,
-      state: fighter.state,
-      p: Number.isFinite(fighter.attackProgress)
-        ? Math.max(0, Math.min(1, fighter.attackProgress))
-        : 0,
-      attackType: fighter.attackType,
-      attackProgress: fighter.attackProgress,
-      hp: fighter.hp,
-      meter: fighter.meter,
-      alive: fighter.alive,
-      grounded: fighter.grounded,
-      platformId: fighter.platformId
-    }))
+    roundResult: game.roundResult ? { ...game.roundResult } : null,
+    suddenDeath: game.suddenDeath,
+    suddenDeathSlots: [...game.suddenDeathSlots],
+    winnerSlot: game.winnerSlot,
+    draw: game.draw,
+    fighters: game.fighters.map((fighter) => {
+      if (!fighter) return null;
+      const state = snapshotHeroState(fighter);
+      return {
+        slot: fighter.slot,
+        heroId: fighter.heroId,
+        x: fighter.x,
+        y: fighter.y,
+        facing: fighter.facing,
+        state,
+        p: snapshotAnimationProgress(fighter, state),
+        attackType: fighter.attackType,
+        attackProgress: fighter.attackProgress,
+        hitbox: getAttackHitbox(fighter),
+        hurtbox: getHurtbox(fighter),
+        hp: fighter.hp,
+        meter: fighter.meter,
+        alive: fighter.alive,
+        grounded: fighter.grounded,
+        platformId: fighter.platformId
+      };
+    })
   };
 }
 
@@ -251,6 +513,8 @@ module.exports = {
   createFighter,
   createGameState,
   createSnapshot,
+  finishMatch,
+  resolveRound,
   stepRoom,
   updateFacing
 };

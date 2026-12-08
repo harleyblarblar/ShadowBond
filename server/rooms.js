@@ -108,6 +108,7 @@ class RoomManager {
       socketId,
       connected: true,
       ready: false,
+      forfeited: false,
       lastLobbyEmoteAt: 0,
       heartbeatAt: Date.now(),
       heldInputs: { left: false, right: false, crouch: false, block: false },
@@ -179,9 +180,11 @@ class RoomManager {
       if (inMatch) {
         const fighter = room.game.fighters[player.slot - 1];
         if (fighter) {
+          player.forfeited = true;
           fighter.alive = false;
           fighter.hp = 0;
           fighter.state = "defeat";
+          fighter.defeatElapsedMs = 0;
         }
       } else {
         room.players[player.slot - 1] = null;

@@ -23,6 +23,12 @@ const lobbyPoseHint = document.querySelector("#lobbyPoseHint");
 const practiceHint = document.querySelector("#practiceHint");
 const lobbyFeedback = document.querySelector("#lobbyFeedback");
 const lobbyRoster = document.querySelector("#lobbyRoster");
+const rematchOverlay = document.querySelector("#rematchOverlay");
+const rematchTitle = document.querySelector("#rematchTitle");
+const rematchScore = document.querySelector("#rematchScore");
+const rematchStatus = document.querySelector("#rematchStatus");
+const rematchReadyButton = document.querySelector("#rematchReadyButton");
+const specialButton = document.querySelector(".special-button");
 const leftZone = document.querySelector("#leftZone");
 const joystick = document.querySelector("#joystick");
 const joystickKnob = document.querySelector("#joystickKnob");
@@ -57,6 +63,7 @@ let joystickCenter = { x: 0, y: 0 };
 let joystickDirections = { left: false, right: false, crouch: false, block: false };
 let upwardFlicked = false;
 let latestRoomStatus = null;
+let latestSnapshot = null;
 let practiceState = "";
 let practiceStateUntil = 0;
 let lobbyPoseHintUntil = 0;
@@ -74,12 +81,19 @@ const lobbyParticles = Array.from({ length: 14 }, (_, index) => ({
 function updateLobbyIdentity() {
   const playerName = nameInput.value || `Player ${joinedSlot}`;
   const info = heroInfo[selectedHeroId];
+  updateSpecialActionLabel(selectedHeroId);
   lobbyPlayerName.textContent = playerName;
   lobbyPlayerName.style.color = fighterColors[joinedSlot - 1];
   lobbyHeroName.textContent = info.name;
   lobbyHeroName.style.color = info.accent;
   lobbyHeroTagline.textContent = info.tagline;
   lobbyPoseHint.textContent = "Tap your hero to pose";
+}
+
+function updateSpecialActionLabel(heroId) {
+  const specialName = window.Heroes.info(heroId).special;
+  specialButton.textContent = specialName;
+  specialButton.setAttribute("aria-label", `Special: ${specialName}`);
 }
 
 function renderHeroPicker() {
@@ -99,6 +113,7 @@ function renderHeroPicker() {
       if (!radio.checked) return;
       selectedHeroId = heroId;
       localStorage.setItem("shadowbound-hero-id", heroId);
+      updateSpecialActionLabel(heroId);
       for (const item of heroChoices.querySelectorAll(".hero-choice")) {
         item.classList.toggle("selected", item === choice);
       }
@@ -220,6 +235,27 @@ function updateLobbyStatus(status) {
     : "Starting soon";
 }
 
+function updateRematchStatus(status) {
+  const players = status.players || [];
+  const readyCount = players.filter((player) => player.connected && player.ready).length;
+  const ownPlayer = players.find((player) => player.slot === joinedSlot);
+  const rematchReady = Boolean(ownPlayer && ownPlayer.ready);
+  rematchReadyButton.classList.toggle("ready", rematchReady);
+  rematchReadyButton.textContent = rematchReady ? "CANCEL READY" : "READY TO REMATCH";
+  rematchReadyButton.setAttribute("aria-pressed", String(rematchReady));
+  rematchStatus.textContent = `${readyCount} of ${players.length} players ready`;
+
+  const snapshot = latestSnapshot;
+  const winner = players.find((player) => player.slot === snapshot?.winnerSlot);
+  rematchTitle.textContent = snapshot?.draw
+    ? "The match is a draw"
+    : winner ? `${winner.name} wins` : "Match complete";
+  rematchScore.textContent = (snapshot?.score || []).map((score, index) => {
+    const player = players.find((item) => item.slot === index + 1);
+    return player ? `P${index + 1} ${score}` : "";
+  }).filter(Boolean).join("  ·  ");
+}
+
 function dismissPracticeHint() {
   controlPanel.classList.add("practice-started");
 }
@@ -272,6 +308,7 @@ function joinRoom() {
   socket.emit("player:join", { roomCode, name, heroId, sessionToken }, (response) => handleJoin(response, true));
 }
 
+updateSpecialActionLabel(selectedHeroId);
 renderHeroPicker();
 joinButton.addEventListener("click", joinRoom);
 roomCodeInput.addEventListener("keydown", (event) => {
@@ -284,6 +321,12 @@ readyButton.addEventListener("click", () => {
   readyButton.textContent = ready ? "CANCEL READY" : "READY";
   readyButton.setAttribute("aria-pressed", String(ready));
   socket.emit("player:ready", { ready });
+});
+
+rematchReadyButton.addEventListener("click", () => {
+  if (latestRoomStatus?.phase !== "matchEnd") return;
+  const ownPlayer = latestRoomStatus.players.find((player) => player.slot === joinedSlot);
+  socket.emit("player:ready", { ready: !ownPlayer?.ready });
 });
 
 socket.on("connect", () => {
@@ -311,6 +354,8 @@ socket.on("room:status", (status) => {
   } else {
     lobbyOverlay.hidden = false;
   }
+  rematchOverlay.hidden = status.phase !== "matchEnd";
+  if (status.phase === "matchEnd") updateRematchStatus(status);
   controlPanel.classList.toggle("is-lobby", status.phase === "lobby");
   controlPanel.classList.toggle("is-match", status.phase === "fighting");
   const player = status.players.find((item) => item.slot === joinedSlot);
@@ -329,11 +374,16 @@ socket.on("room:status", (status) => {
 
 socket.on("state:snapshot", (snapshot) => {
   if (!snapshot) return;
+  latestSnapshot = snapshot;
   const previousPhase = latestRoomStatus?.phase;
   latestRoomStatus = { ...(latestRoomStatus || {}), phase: snapshot.phase };
   if (previousPhase === "lobby" && snapshot.phase !== "lobby") clearAllInputs();
   controlPanel.classList.toggle("is-lobby", snapshot.phase === "lobby");
   controlPanel.classList.toggle("is-match", snapshot.phase === "fighting");
+  rematchOverlay.hidden = snapshot.phase !== "matchEnd";
+  if (snapshot.phase === "matchEnd" && latestRoomStatus?.players) {
+    updateRematchStatus(latestRoomStatus);
+  }
   if (!snapshot.fighters || !joinedSlot) return;
   const fighter = snapshot.fighters[joinedSlot - 1];
   if (!fighter) return;

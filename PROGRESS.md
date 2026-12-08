@@ -113,7 +113,45 @@ Status: Implemented; automated checks passed, full four-player live-client verif
 - Full live-client rendering and physical phone/cross-network behavior remain unverified.
 
 ### Next
-Stop for approval before Milestone 4.
+Milestone 4: combat and match flow.
+
+## Milestone 4 - Combat and match flow
+
+Status: Implemented; automated assertions passed. Physical-device and full browser-match presentation remain unverified.
+
+### Done
+- Added server-authoritative light, heavy, and special attacks with configured startup/active/recovery, hitboxes, damage, cooldowns, block reduction, meter, knockback, hitstun, and multi-target one-hit-per-target behavior.
+- Added elimination and timeout round results, tied-health draws, first-to-two match wins, five-round sudden death, winner/draw snapshots, and both controller READY and authenticated host REMATCH flows.
+- Preserved fighter defeat states through the round-end display and reset them only when the next round starts.
+- Added normalized renderer states and `p` values to fighter snapshots. Attack progress spans its full configured action; hit progress follows hitstun; defeat progress reaches and holds 1 for the configured 1.5-second visual animation.
+- Kept a short presentation-only attack completion frame so clients can receive `p: 1`; it does not extend gameplay recovery or alter hitboxes.
+- Loaded `public/js/heroes-fx.js` after `heroes.js` on desktop and used the selected hero's `Heroes.info(heroId).special` for the controller action label.
+- Added round scores to the desktop HUD and match-result/rematch UI to the host and controllers.
+- Extended `tests/combat.test.js` and `tests/multiplayer-bots.js` for combat, round outcomes, full match, rematch, and animation snapshot progress. No dependencies were added.
+
+### Files created or modified
+- Created: `server/combat.js`, `tests/combat.test.js`, `public/js/heroes-fx.js`.
+- Modified: `shared/config.js`, `shared/constants.js`, `server/simulation.js`, `server/gameManager.js`, `server/rooms.js`, `server/socket.js`, `server/index.js`, `public/index.html`, `public/controller.html`, `public/css/app.css`, `public/js/arena.js`, `public/js/controller.js`, `public/js/host.js`, `public/js/heroes.js`, `tests/multiplayer-bots.js`, `package.json`, and `docs/SPEC.md`.
+
+### Verification
+- `npm test`: passed (`Combat unit assertions passed`; `Multiplayer bot assertions passed`).
+- `node --check` on the changed simulation, combat, socket, controller, and arena scripts: passed.
+- `git diff --check`: passed.
+- Bot/unit tests verified damage, block, meter, cooldown, hitstun, multi-target hits, timeout winner/draw, sudden death, full match win, host rematch, all-player READY rematch, and attack/hit/defeat snapshot progress including defeat persistence until round reset.
+- Browser smoke check: the desktop page loaded `Heroes` and `HeroFx`; the controller displayed Warden's `Citadel Wave` and updated to Veil's `Umbral Barrage` after selection.
+- Browser smoke check reused a server already listening on port 3000. Starting a second `npm start` instance was unavailable because that port was occupied.
+
+### Manual tests still unverified
+- Full match-end/rematch presentation in a live desktop-plus-controller browser session.
+- Physical Android/iOS controllers, cross-network play, four independent phones, and the complete match experience on devices.
+- Older mobile browser/GPU rendering and reduced-motion behavior for combat effects.
+
+### Known Issues
+- Automatic browser fullscreen can be rejected without a user gesture; F11-style fullscreen cannot be forced by a web page.
+- Milestone 5 menu, settings, and polish have not started.
+
+### Next
+Milestone 5: main menu, How to Play, exactly four persisted settings, visual effects/transitions, and responsive polish. Do not start Milestone 6.
 
 ## Lobby heroes and waiting experience (pre-Milestone 4)
 

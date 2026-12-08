@@ -56,7 +56,63 @@ const config = {
     platformDropHoldMs: 250,
     softPushRatio: 0.18,
     maxRounds: 5,
-    winsToMatch: 2
+    winsToMatch: 2,
+    roundEndSeconds: 2.5,
+    blockDamageReduction: 0.7,
+    blockKnockbackRatio: 0.5,
+    attacks: {
+      light: {
+        damage: 50,
+        startupMs: 80,
+        activeMs: 100,
+        recoveryMs: 170,
+        cooldownMs: 350,
+        hitbox: { width: 110, height: 60 },
+        knockback: 40,
+        hitstunMs: 200,
+        meterGain: 10
+      },
+      heavy: {
+        damage: 120,
+        startupMs: 250,
+        activeMs: 120,
+        recoveryMs: 380,
+        cooldownMs: 900,
+        hitbox: { width: 150, height: 80 },
+        knockback: 120,
+        hitstunMs: 400,
+        meterGain: 20
+      },
+      special: {
+        damage: 200,
+        startupMs: 300,
+        activeMs: 200,
+        recoveryMs: 500,
+        cooldownMs: 5000,
+        hitbox: { width: 300, height: 120 },
+        knockback: 220,
+        hitstunMs: 600,
+        meterCost: 100
+      }
+    }
+  },
+  presentation: {
+    settingsKey: "shadowbound-settings",
+    attackCompletionHoldMs: 100,
+    defeatAnimationMs: 1500,
+    defaults: {
+      screenShake: true,
+      hitboxDebug: false,
+      pingDisplay: false,
+      soundVolume: 0.4
+    },
+    pingIntervalMs: 2000,
+    screenShakeDurationMs: 220,
+    screenShakeAmplitude: { light: 3, heavy: 6, special: 10, block: 2, ko: 8 },
+    hitEffectDurationMs: 420,
+    damageNumberDurationMs: 900,
+    hitEffectParticleCount: 6,
+    soundFrequencies: { hit: 170, block: 260, ko: 100, roundEnd: 330, matchEnd: 440 }
   },
   networking: {
     heartbeatTimeoutMs: 500,

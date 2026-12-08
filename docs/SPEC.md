@@ -53,23 +53,24 @@ Client to server:
 | `input:state` | `{ seq, left, right, crouch, block }` | Held inputs. Sent on change. |
 | `input:action` | `{ seq, action }` | `action` is `jump`, `light`, `heavy`, or `special` |
 | `input:heartbeat` | none | Every 250 ms |
-| `host:rematch` | none | Host-triggered rematch |
+| `host:rematch` | none | Host-only rematch after match end; ack `{ ok }` or `{ error }` |
 
 Server to clients:
 
 | Event | Payload |
 |---|---|
 | `room:status` | `{ hostConnected, maxPlayers, phase, platforms, players: [{slot, name, heroId, connected, ready, spawn}], paused }` |
-| `state:snapshot` | `{ tick, phase, timer, round, score, paused, fighters: [{slot, heroId, x, y, facing, state, p, attackType, attackProgress, hp, meter, alive, grounded, platformId}] }` |
+| `state:snapshot` | `{ tick, phase, timer, round, score, paused, roundResult, suddenDeath, suddenDeathSlots, winnerSlot, draw, fighters: [{slot, heroId, x, y, facing, state, p, attackType, attackProgress, hitbox, hurtbox, hp, meter, alive, grounded, platformId}] }` |
 | `lobby:emote` | `{ slot, emote }` | Server rebroadcast after validation so the desktop can animate that player's lobby slot |
-| `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd` |
+| `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd`, or `suddenDeath` |
 | `error:notice` | `{ code, message }` |
 
 Error codes: `ROOM_NOT_FOUND`, `ROOM_FULL`, `INVALID_SESSION`, `INVALID_PAYLOAD`, `RATE_LIMITED`, `MATCH_IN_PROGRESS`, `NOT_READY`.
 Clients may include a sequence number for ordering and debugging. The server ignores stale sequence numbers.
 `shared/constants.js` is the canonical source for the cosmetic hero ID allowlist. A join with any other ID is rejected as `INVALID_PAYLOAD`.
 The server rejects unsupported emote values with `INVALID_PAYLOAD`, ignores valid emotes outside the lobby phase, and returns `RATE_LIMITED` when a player exceeds the lobby emote limit. Lobby emotes never affect gameplay.
-Snapshot `p` is normalized to 0..1 for hero animation progress; `attackProgress` remains available for compatibility.
+Snapshots provide the cosmetic hero state and normalized `p` (0..1) for every occupied fighter. Attack `p` spans startup, active, and recovery; hit `p` tracks hitstun; defeat `p` advances for the configured 1.5-second death animation and holds at 1 until the round resets. Attack hitboxes and timing remain server-configured and independent of effects. Internal movement states map to the hero renderer's `idle`, `walk`, `jump`, `crouch`, `block`, `hit`, `light`, `heavy`, `special`, `victory`, and `defeat` states. `attackProgress` remains available for compatibility.
+Round-end snapshots include the round result and updated score. Match-end snapshots include the winner slot or draw flag and final score. Players may READY on their controllers or the authenticated host may request a rematch; either path resets the score and starts a fresh countdown.
 
 ---
 

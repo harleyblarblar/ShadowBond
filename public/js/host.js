@@ -10,11 +10,17 @@ const lobbyMessage = document.querySelector("#lobbyMessage");
 const lobbyError = document.querySelector("#lobbyError");
 const startButton = document.querySelector("#startMatch");
 const arenaRoomCode = document.querySelector("#arenaRoomCode");
+const matchResult = document.querySelector("#matchResult");
+const matchResultTitle = document.querySelector("#matchResultTitle");
+const matchResultScore = document.querySelector("#matchResultScore");
+const matchResultError = document.querySelector("#matchResultError");
+const hostRematch = document.querySelector("#hostRematch");
 const arenaRenderer = window.shadowBoundArena;
 
 const hostSessionKey = "shadowbound-host";
 let latestRoomStatus = null;
 let startPending = false;
+let rematchPending = false;
 
 function restoreHost() {
   try {
@@ -96,6 +102,33 @@ startButton.addEventListener("click", () => {
   });
 });
 
+hostRematch.addEventListener("click", () => {
+  if (rematchPending) return;
+  rematchPending = true;
+  hostRematch.disabled = true;
+  matchResultError.textContent = "";
+  socket.emit("host:rematch", (response) => {
+    rematchPending = false;
+    hostRematch.disabled = false;
+    if (!response || response.error) {
+      matchResultError.textContent = response?.error?.message || "Could not start the rematch";
+    }
+  });
+});
+
+function updateMatchResult(snapshot) {
+  const players = latestRoomStatus?.players || [];
+  const winner = players.find((player) => player.slot === snapshot.winnerSlot);
+  matchResultTitle.textContent = snapshot.draw
+    ? "DRAW"
+    : winner ? `${winner.name} WINS THE MATCH` : "MATCH COMPLETE";
+  matchResultScore.textContent = (snapshot.score || []).map((score, index) => {
+    const player = players.find((item) => item.slot === index + 1);
+    return player ? `P${index + 1} ${score}` : "";
+  }).filter(Boolean).join("  ·  ");
+  matchResult.hidden = snapshot.phase !== "matchEnd";
+}
+
 socket.on("room:status", (status) => {
   latestRoomStatus = status;
   arenaRenderer.setPlayers(status.players);
@@ -116,6 +149,7 @@ socket.on("lobby:emote", (payload) => {
 
 socket.on("state:snapshot", (snapshot) => {
   arenaRenderer.setSnapshot(snapshot);
+  updateMatchResult(snapshot);
   if (snapshot.phase === "countdown") {
     lobbyMessage.textContent = `FIGHT BEGINS IN ${Math.ceil(snapshot.timer)}`;
   }

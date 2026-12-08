@@ -51,7 +51,7 @@
       <button class="action-button block-button" data-action="block" type="button">BLOCK</button>
       <button class="action-button light-button" data-action="light" type="button">LIGHT</button>
       <button class="action-button heavy-button" data-action="heavy" type="button">HEAVY</button>
-      <button class="action-button special-button" data-action="special" type="button">SPECIAL</button>
+      <button class="action-button special-button" data-action="special" type="button"></button>
     </section>
 
     <div id="lobbyOverlay" class="lobby-overlay" role="dialog" aria-label="Match lobby">
@@ -70,6 +70,16 @@
       </section>
       <aside id="lobbyRoster" class="lobby-roster" aria-label="Player roster"></aside>
     </div>
+
+    <section id="rematchOverlay" class="rematch-overlay" hidden role="dialog" aria-label="Match result">
+      <div class="rematch-card">
+        <p class="rematch-kicker">MATCH COMPLETE</p>
+        <h2 id="rematchTitle"></h2>
+        <p id="rematchScore" class="rematch-score"></p>
+        <p id="rematchStatus" class="rematch-status" role="status" aria-live="polite"></p>
+        <button id="rematchReadyButton" class="ready-button" type="button" aria-pressed="false">READY TO REMATCH</button>
+      </div>
+    </section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
