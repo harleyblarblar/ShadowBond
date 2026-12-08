@@ -227,6 +227,34 @@ Status: Implemented; automated checks passed, manual device checks remain unveri
 ### Next
 Stop for approval before Milestone 4.
 
+## Desktop arena rendering
+
+Status: Implemented; automated and browser-render checks passed. Production load headroom remains unverified.
+
+### Done
+- Preserved the desktop lobby and match renderer in `public/js/arena-renderer.js`, separate from the new `Arena.draw`/`Arena.vignette` background utility in `public/js/arena.js`.
+- Added a timestamped snapshot buffer. The renderer targets 100 ms behind receipt time, interpolates fighter x/y between surrounding snapshots, and caps extrapolation at 50 ms.
+- Clear the position buffer on round resets; persistent per-slot hero animation objects are reset in place. Hero animation time comes from `performance.now()`, while state and progress remain snapshot-driven.
+- Draw the arena using the configured width, height, groundY, and platform x/y/width before fighters; apply the vignette after match effects.
+- Raised the configurable snapshot rate from 20 Hz to 30 Hz (one broadcast every two 60 Hz simulation ticks). The four-player bot suite passed at this setting; production and multi-room capacity were not stress-tested.
+- Skipped arena canvas drawing while its panel is hidden to avoid running the animated background behind menus.
+- Added snapshot-buffer unit coverage for x/y interpolation, non-interpolated state, hero changes without position snaps, 50 ms extrapolation cap, backward hold, and round reset.
+
+### Verification
+- `npm test`: passed all four suites (combat, controller keyboard, snapshot buffer, multiplayer bots).
+- `node --check` on the changed JavaScript and `git diff --check`: passed.
+- Local browser check on port 3010: `heroes.js`, `heroes-fx.js`, `snapshot-buffer.js`, `arena.js`, and `arena-renderer.js` returned HTTP 200 and loaded in the expected order. `Arena`, `Heroes`, `HeroFx`, and the desktop renderer were available; the delivered snapshot rate was 30 Hz.
+- Browser rendering check: the 1600×900 canvas rendered the configured arena and four distinct hero fixtures. A screenshot was inspected; the hidden panel stayed untouched until shown, then the canvas rendered with no JavaScript errors.
+- Browser interpolation check: a 50 ms target between x=0 and x=100 snapshots rendered at x=50.
+
+### Unverified
+- Production server headroom and bandwidth under sustained 30 Hz broadcasts across multiple rooms.
+- Visual smoothing during a real multi-client match with variable network jitter; automated bot/server tests and browser renderer fixtures were run separately.
+- Physical display/GPU behavior.
+
+### Known Issues
+- The browser's existing automatic Fullscreen API attempt still emits a user-gesture warning; this is unrelated to arena rendering.
+
 ## Controller keyboard controls
 
 Status: Implemented; automated and browser-emulated interaction checks passed. Physical keyboard and device checks remain unverified.

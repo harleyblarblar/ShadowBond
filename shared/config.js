@@ -41,7 +41,7 @@ const config = {
   },
   game: {
     tickRate: 60,
-    snapshotRate: 20,
+    snapshotRate: 30,
     countdownSeconds: 3,
     roundSeconds: 99,
     maxHealth: 1000,
@@ -98,6 +98,9 @@ const config = {
   },
   presentation: {
     settingsKey: "shadowbound-settings",
+    snapshotInterpolationDelayMs: 100,
+    snapshotMaxExtrapolationMs: 50,
+    snapshotBufferSize: 16,
     attackCompletionHoldMs: 100,
     defeatAnimationMs: 1500,
     defaults: {

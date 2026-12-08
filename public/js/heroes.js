@@ -74,6 +74,16 @@
     else if (id === 'grim') { P.fa = [2.0, 0.2]; P.ba = [1.8, 0.3]; P.wr = Math.max(0, p - 0.15) * 22; P.lean = 8; }
   }
 
+  // Smooth transitions: pass the same `anim` object ({}) for each fighter every frame and poses blend instead of snapping.
+  const NUM = ['lean', 'tilt', 'bob', 'rot', 'wr', 'aura', 'sink'], ARR = ['fa', 'ba', 'fl', 'bl'];
+  function blend(an, T, st, t) {
+    if (an.st !== st) { an.from = an.cur || T; an.t0 = t; an.st = st; }
+    const D = /^(light|heavy|special|hit)$/.test(st) ? 0.07 : 0.16, k = ease((t - an.t0) / D), F = an.from, R = Object.assign({}, T);
+    ARR.forEach((a) => { R[a] = T[a].map((v, i) => lerp(F[a][i], v, k)); });
+    NUM.forEach((n) => { R[n] = lerp(F[n] || 0, T[n] || 0, k); });
+    an.cur = R; return R;
+  }
+
   const lim = (x, y, a1, a2, l1, l2) => {
     const kx = x + l1 * Math.sin(a1), ky = y + l1 * Math.cos(a1), b = a1 + a2;
     return [kx, ky, kx + l2 * Math.sin(b), ky + l2 * Math.cos(b), b];
@@ -157,7 +167,7 @@
 
   function draw(c, id, o) {
     const d = H[id] || H.warden, st = o.state || 'idle', t = o.t || 0, p = o.p || 0;
-    const P = pose(st, t, p, id), sway = Math.sin(t * 3) * 4;
+    const P = o.anim ? blend(o.anim, pose(st, t, p, id), st, t) : pose(st, t, p, id), sway = Math.sin(t * 3) * 4;
     if (id === 'grim' && st === 'defeat' && !o.ghost) draw(c, id, { x: o.x + Math.sin(t * 3) * 8, y: o.y - p * 170, facing: o.facing, state: 'idle', t, p: 0, ghost: true, alpha: 0.35 * (1 - p), fx: false });
     c.save(); if (o.alpha !== undefined) c.globalAlpha = o.alpha;
     c.translate(o.x, o.y); c.scale(o.facing < 0 ? -1 : 1, 1);
