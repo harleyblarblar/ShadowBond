@@ -256,6 +256,28 @@ Status: Implemented; automated and browser-emulated interaction checks passed. P
 ### Next
 Stop and wait for approval before any further milestone work.
 
+## Join flow fix
+
+Status: Fixed and verified in browser.
+
+- Kept valid room-code validation and normalized codes before building the controller URL.
+- Open the controller in a separate tab when allowed; if the browser blocks popups, navigate the current tab to the controller instead of leaving the Join Room action with no result.
+- Browser verification: a valid room opened the controller route from Join Room; with popup creation blocked, the fallback reached the controller and joined as P2 in the existing room.
+- No gameplay, server protocol, or authority changes.
+
+## Controller hero picker and join reliability
+
+Status: Fixed; automated tests and browser checks passed.
+
+- Root cause in the client: the picker bootstrapped its hero IDs from `window.SHADOWBOUND_CONFIG.heroIds` and dereferenced that list before rendering the picker or registering JOIN. If the injected list was absent, controller initialization stopped. It now uses `Heroes.ids` and `Heroes.info`; server-side hero validation remains unchanged.
+- Added `heroes-fx.js` to the controller page after `heroes.js` and before `controller.js`.
+- The first hero is selected when there is no valid saved choice; valid choices are restored from localStorage.
+- JOIN now shows `Joining...`, times out if the server does not acknowledge, retries once after an expired session token, displays readable messages for known server error codes, and logs unexpected failures.
+- Bot test coverage includes a valid hero, missing hero (`INVALID_PAYLOAD`), and invalid hero (`INVALID_PAYLOAD`).
+- Network/browser checks: `controller-config.js`, `heroes.js`, `heroes-fx.js`, and `controller.js` each returned HTTP 200 and were loaded in the required order. No browser console errors occurred; the existing automatic-fullscreen user-gesture warning remains.
+- Playwright: selected Thorn, reloaded to verify the choice persisted, joined a room, and reached the lobby as P1 with Thorn displayed. Also verified the default Warden selection and readable `ROOM_NOT_FOUND` feedback with JOIN re-enabled.
+- `npm test`, JavaScript syntax checks, and `git diff --check` passed. No dependencies were added.
+
 ## Controller lobby polish
 
 Status: Implemented; browser-emulated visual and interaction checks passed

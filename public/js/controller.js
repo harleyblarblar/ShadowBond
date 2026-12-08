@@ -35,33 +35,62 @@ const joystick = document.querySelector("#joystick");
 const joystickKnob = document.querySelector("#joystickKnob");
 const joystickHint = document.querySelector("#joystickHint");
 
+const emptyKeymap = { held: {}, actions: {}, commands: {}, preventDefault: [] };
 const controllerConfig = window.SHADOWBOUND_CONFIG?.controller || {
   joystickRadius: 72,
   joystickDeadZone: 0.25,
   joystickHysteresis: 0.05,
-  practiceActionDurationMs: 700
+  practiceActionDurationMs: 700,
+  keymap: emptyKeymap
 };
-const keyboardMapper = window.ShadowBoundKeyboard.createMapper(controllerConfig.keymap);
-const preventDefaultCodes = new Set(controllerConfig.keymap.preventDefault);
+const keymap = controllerConfig.keymap || emptyKeymap;
+const keyboardMapper = window.ShadowBoundKeyboard.createMapper(keymap);
+const preventDefaultCodes = new Set(keymap.preventDefault || []);
 const actionButtons = new Map(
   [...document.querySelectorAll(".action-button")].map((button) => [button.dataset.action, button])
 );
-const heroIds = window.SHADOWBOUND_CONFIG.heroIds;
-const heroInfo = window.SHADOWBOUND_CONFIG.heroInfo;
-const fighterColors = window.SHADOWBOUND_CONFIG.fighterColors;
+const heroIds = window.Heroes.ids;
+const heroTaglines = window.SHADOWBOUND_CONFIG?.heroInfo || {};
+const fighterColors = window.SHADOWBOUND_CONFIG?.fighterColors || ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"];
 const lobbyEmotes = ["victory", "light", "heavy", "special"];
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const params = new URLSearchParams(window.location.search);
+function readStoredValue(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (error) {
+    console.warn(`Could not read ${key} from local storage.`, error);
+    return null;
+  }
+}
+
+function storeValue(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch (error) {
+    console.warn(`Could not save ${key} to local storage.`, error);
+  }
+}
+
+function removeStoredValue(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (error) {
+    console.warn(`Could not remove ${key} from local storage.`, error);
+  }
+}
+
 roomCodeInput.value = (params.get("room") || "").toUpperCase();
-nameInput.value = localStorage.getItem("shadowbound-player-name") || "";
+nameInput.value = readStoredValue("shadowbound-player-name") || "";
 
 let joinedSlot = null;
 let roomCode = "";
-const savedHeroId = localStorage.getItem("shadowbound-hero-id");
+const savedHeroId = readStoredValue("shadowbound-hero-id");
 let selectedHeroId = heroIds.includes(savedHeroId) ? savedHeroId : heroIds[0];
 let ready = false;
 let reconnecting = false;
+let joinPending = false;
 let sequence = 0;
 let wakeLock = null;
 let activeJoystickPointer = null;
@@ -88,13 +117,13 @@ const lobbyParticles = Array.from({ length: 14 }, (_, index) => ({
 
 function updateLobbyIdentity() {
   const playerName = nameInput.value || `Player ${joinedSlot}`;
-  const info = heroInfo[selectedHeroId];
+  const info = window.Heroes.info(selectedHeroId);
   updateSpecialActionLabel(selectedHeroId);
   lobbyPlayerName.textContent = playerName;
   lobbyPlayerName.style.color = fighterColors[joinedSlot - 1];
   lobbyHeroName.textContent = info.name;
   lobbyHeroName.style.color = info.accent;
-  lobbyHeroTagline.textContent = info.tagline;
+  lobbyHeroTagline.textContent = heroTaglines[selectedHeroId]?.tagline || "";
   lobbyPoseHint.textContent = "Tap your hero to pose";
 }
 
@@ -120,7 +149,7 @@ function renderHeroPicker() {
     radio.addEventListener("change", () => {
       if (!radio.checked) return;
       selectedHeroId = heroId;
-      localStorage.setItem("shadowbound-hero-id", heroId);
+      storeValue("shadowbound-hero-id", heroId);
       updateSpecialActionLabel(heroId);
       for (const item of heroChoices.querySelectorAll(".hero-choice")) {
         item.classList.toggle("selected", item === choice);
@@ -299,44 +328,108 @@ function resetLobbyPoseHint() {
   lobbyPoseResetTimer = 0;
 }
 
-function joinRoom() {
-  roomCode = roomCodeInput.value.trim().toUpperCase();
-  const name = nameInput.value.trim();
-  const heroId = selectedHeroId;
-  joinError.textContent = "";
-  joinButton.disabled = true;
-  const sessionToken = localStorage.getItem(sessionKey(roomCode)) || undefined;
+function finishJoinAttempt() {
+  joinPending = false;
+  joinButton.disabled = false;
+  joinButton.textContent = "JOIN";
+}
 
-  const handleJoin = (response, allowExpiredTokenRetry) => {
-    if (response?.error?.code === "INVALID_SESSION" && sessionToken && allowExpiredTokenRetry) {
-      localStorage.removeItem(sessionKey(roomCode));
-      socket.emit("player:join", { roomCode, name, heroId }, (retryResponse) => handleJoin(retryResponse, false));
+function getJoinErrorMessage(error) {
+  const messages = {
+    ROOM_FULL: "This room is full. (ROOM_FULL)",
+    ROOM_NOT_FOUND: "Room not found. Check the room code. (ROOM_NOT_FOUND)",
+    INVALID_PAYLOAD: "Check the room code, name, and selected hero. (INVALID_PAYLOAD)",
+    RATE_LIMITED: "Too many join attempts. Wait a moment and retry. (RATE_LIMITED)",
+    INVALID_SESSION: "Your saved session is invalid. Please try joining again. (INVALID_SESSION)"
+  };
+  if (messages[error?.code]) return messages[error.code];
+  if (error?.code) return `${error.message || "Could not join the room."} (${error.code})`;
+  return error?.message || "Could not join the room. Please try again.";
+}
+
+function handleJoinResponse(request, allowExpiredTokenRetry, transportError, response) {
+  try {
+    if (transportError) {
+      console.error("Join request did not receive a server response.", transportError);
+      joinError.textContent = "The server did not respond. Check your connection and try again.";
+      finishJoinAttempt();
       return;
     }
-    joinButton.disabled = false;
-    if (!response || response.error) {
-      joinError.textContent = response?.error?.message || "Could not join room";
+
+    if (response?.error?.code === "INVALID_SESSION" && request.sessionToken && allowExpiredTokenRetry) {
+      removeStoredValue(sessionKey(request.roomCode));
+      sendJoinRequest({ ...request, sessionToken: undefined }, false);
       return;
+    }
+    if (response?.error) {
+      console.warn("Server rejected the join request.", response.error);
+      joinError.textContent = getJoinErrorMessage(response.error);
+      finishJoinAttempt();
+      return;
+    }
+    if (!Number.isInteger(response?.slot) || typeof response.sessionToken !== "string") {
+      throw new Error("The server returned an invalid join response.");
     }
 
     joinedSlot = response.slot;
     reconnecting = false;
-    localStorage.setItem(sessionKey(roomCode), response.sessionToken);
-    localStorage.setItem("shadowbound-player-name", name);
-    localStorage.setItem("shadowbound-hero-id", heroId);
+    storeValue(sessionKey(request.roomCode), response.sessionToken);
+    storeValue("shadowbound-player-name", request.name);
+    storeValue("shadowbound-hero-id", request.heroId);
     joinScreen.hidden = true;
     controlPanel.hidden = false;
     document.activeElement?.blur();
     identity.textContent = `P${joinedSlot}`;
-    identity.style.color = ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"][joinedSlot - 1];
-    roomCodeText.textContent = roomCode;
+    identity.style.color = fighterColors[joinedSlot - 1];
+    roomCodeText.textContent = request.roomCode;
     updateLobbyIdentity();
     lobbyOverlay.hidden = false;
     controlPanel.classList.add("is-lobby");
     controlPanel.classList.remove("is-match");
     requestWakeLock();
-  };
-  socket.emit("player:join", { roomCode, name, heroId, sessionToken }, (response) => handleJoin(response, true));
+    finishJoinAttempt();
+  } catch (error) {
+    console.error("Could not complete the join request.", error);
+    joinError.textContent = getJoinErrorMessage(error);
+    finishJoinAttempt();
+  }
+}
+
+function sendJoinRequest(request, allowExpiredTokenRetry) {
+  try {
+    socket.timeout(8000).emit("player:join", request, (transportError, response) => {
+      handleJoinResponse(request, allowExpiredTokenRetry, transportError, response);
+    });
+  } catch (error) {
+    console.error("Could not send the join request.", error);
+    joinError.textContent = getJoinErrorMessage(error);
+    finishJoinAttempt();
+  }
+}
+
+function joinRoom() {
+  if (joinPending) return;
+  joinError.textContent = "";
+  if (!socket.connected) {
+    joinError.textContent = "Not connected to the game server. Check your connection and try again.";
+    return;
+  }
+
+  try {
+    roomCode = roomCodeInput.value.trim().toUpperCase();
+    const name = nameInput.value.trim();
+    const heroId = heroIds.includes(selectedHeroId) ? selectedHeroId : heroIds[0];
+    selectedHeroId = heroId;
+    const sessionToken = readStoredValue(sessionKey(roomCode)) || undefined;
+    joinPending = true;
+    joinButton.disabled = true;
+    joinButton.textContent = "Joining...";
+    sendJoinRequest({ roomCode, name, heroId, sessionToken }, true);
+  } catch (error) {
+    console.error("Could not start the join request.", error);
+    joinError.textContent = getJoinErrorMessage(error);
+    finishJoinAttempt();
+  }
 }
 
 updateSpecialActionLabel(selectedHeroId);
@@ -396,7 +489,7 @@ socket.on("room:status", (status) => {
     readyButton.setAttribute("aria-pressed", String(ready));
     if (heroIds.includes(player.heroId) && player.heroId !== selectedHeroId) {
       selectedHeroId = player.heroId;
-      localStorage.setItem("shadowbound-hero-id", selectedHeroId);
+      storeValue("shadowbound-hero-id", selectedHeroId);
       updateLobbyIdentity();
     }
   }
@@ -425,7 +518,7 @@ socket.on("state:snapshot", (snapshot) => {
 function triggerLobbyEmote(emote) {
   if (latestRoomStatus?.phase !== "lobby" || !socket.connected) return;
   practiceState = emote;
-  practiceDurationMs = window.SHADOWBOUND_CONFIG.lobby.emoteDurationMs;
+  practiceDurationMs = window.SHADOWBOUND_CONFIG?.lobby?.emoteDurationMs || 900;
   practiceStateUntil = performance.now() + practiceDurationMs;
   lobbyPoseHint.textContent = `POSE · ${emote.toUpperCase()}`;
   lobbyPoseHintUntil = practiceStateUntil;

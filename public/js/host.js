@@ -262,6 +262,15 @@ joinRoomForm.addEventListener("submit", (event) => {
   }
   joinRoomCode.value = normalizedCode;
   joinRoomError.textContent = "";
+  event.preventDefault();
+  const controllerUrl = new URL("/controller", window.location.origin);
+  controllerUrl.searchParams.set("room", normalizedCode);
+  const controllerWindow = window.open(controllerUrl.href, "_blank");
+  if (controllerWindow) {
+    controllerWindow.opener = null;
+  } else {
+    window.location.assign(controllerUrl.href);
+  }
 });
 
 for (const [input, key] of [

@@ -165,6 +165,12 @@ async function main() {
     const emptyRoomStart = await emitAck(host, "host:start");
     assert.equal(emptyRoomStart.error.code, "NOT_READY", "the host cannot start with fewer than two players");
 
+    const missingHero = await emitAck(player1, "player:join", {
+      roomCode: created.roomCode,
+      name: "Missing Hero"
+    });
+    assert.equal(missingHero.error.code, "INVALID_PAYLOAD", "joins without a hero ID must be rejected");
+
     const invalidHero = await emitAck(player1, "player:join", {
       roomCode: created.roomCode,
       name: "Invalid Hero",
