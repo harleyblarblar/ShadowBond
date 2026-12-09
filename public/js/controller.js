@@ -10,7 +10,12 @@ const identity = document.querySelector("#identity");
 const connectionStatus = document.querySelector("#connectionStatus");
 const roomCodeText = document.querySelector("#roomCodeText");
 const healthText = document.querySelector("#healthText");
+const healthTrack = document.querySelector("#healthTrack");
+const healthFill = document.querySelector("#healthFill");
+const healthGhost = document.querySelector("#healthGhost");
 const meterText = document.querySelector("#meterText");
+const meterPercent = document.querySelector("#meterPercent");
+const meterTrack = document.querySelector("#meterTrack");
 const lobbyPlayerName = document.querySelector("#lobbyPlayerName");
 const lobbyHeroName = document.querySelector("#lobbyHeroName");
 const lobbyHeroTagline = document.querySelector("#lobbyHeroTagline");
@@ -30,7 +35,9 @@ const rematchScore = document.querySelector("#rematchScore");
 const rematchStatus = document.querySelector("#rematchStatus");
 const rematchReadyButton = document.querySelector("#rematchReadyButton");
 const specialButton = document.querySelector(".special-button");
+const specialActionLabel = document.querySelector("#specialActionLabel");
 const specialActionName = document.querySelector("#specialActionName");
+const specialMeterRingFill = document.querySelector("#specialMeterRingFill");
 const readyButtonLabel = document.querySelector("#readyButtonLabel");
 const leftZone = document.querySelector("#leftZone");
 const joystick = document.querySelector("#joystick");
@@ -46,6 +53,9 @@ const controllerConfig = window.SHADOWBOUND_CONFIG?.controller || {
   practiceActionDurationMs: 700,
   keymap: emptyKeymap
 };
+const gameConfig = window.SHADOWBOUND_CONFIG?.game || { maxHealth: 1000, maxMeter: 100 };
+const maxHealth = gameConfig.maxHealth;
+const maxMeter = gameConfig.maxMeter;
 const keymap = controllerConfig.keymap || emptyKeymap;
 const keyboardMapper = window.ShadowBoundKeyboard.createMapper(keymap);
 const preventDefaultCodes = new Set(keymap.preventDefault || []);
@@ -144,6 +154,10 @@ let lastSentHeldState = { left: false, right: false, crouch: false, block: false
 let upwardFlicked = false;
 let latestRoomStatus = null;
 let latestSnapshot = null;
+let specialMeterReady = false;
+let specialMeterLocked = false;
+let previousHealthPercent = null;
+let specialShakeTimer = 0;
 let practiceState = "";
 let practiceStateUntil = 0;
 let lobbyPoseHintUntil = 0;
@@ -157,6 +171,21 @@ const lobbyParticles = Array.from({ length: 14 }, (_, index) => ({
   radius: 1 + (index % 3) * 0.45,
   phase: index * 0.7
 }));
+
+function addMeterSegments(track) {
+  const fills = [];
+  for (let index = 0; index < 10; index += 1) {
+    const segment = document.createElement("span");
+    segment.className = "controller-vital-segment";
+    const fill = document.createElement("span");
+    segment.append(fill);
+    track.append(segment);
+    fills.push(fill);
+  }
+  return fills;
+}
+
+const meterSegmentFills = addMeterSegments(meterTrack);
 
 function updateLobbyIdentity() {
   const playerName = nameInput.value || `Player ${joinedSlot}`;
@@ -172,8 +201,62 @@ function updateLobbyIdentity() {
 
 function updateSpecialActionLabel(heroId) {
   const specialName = window.Heroes.info(heroId).special;
+  specialActionLabel.textContent = specialMeterReady ? "READY" : "SPECIAL";
   specialActionName.textContent = specialName;
-  specialButton.setAttribute("aria-label", `Special: ${specialName}`);
+  specialButton.setAttribute(
+    "aria-label",
+    specialMeterReady
+      ? `Special ready: ${specialName}`
+      : specialMeterLocked
+        ? `Special locked: ${specialName}`
+        : `Special: ${specialName}`
+  );
+  specialButton.setAttribute("aria-disabled", String(specialMeterLocked));
+}
+
+function resetSpecialMeterState() {
+  specialMeterReady = false;
+  specialMeterLocked = false;
+  specialButton.classList.remove("is-locked", "is-ready", "locked-shake");
+  updateSpecialActionLabel(selectedHeroId);
+}
+
+function updateVitals(fighter) {
+  const health = Math.max(0, Math.min(maxHealth, Number(fighter.hp) || 0));
+  const healthPercent = health / maxHealth;
+  if (previousHealthPercent !== null && healthPercent < previousHealthPercent) {
+    healthGhost.style.transition = "none";
+    healthGhost.style.width = `${previousHealthPercent * 100}%`;
+    void healthGhost.offsetWidth;
+    healthGhost.style.transition = "";
+  } else {
+    healthGhost.style.width = `${healthPercent * 100}%`;
+  }
+  healthGhost.style.width = `${healthPercent * 100}%`;
+  healthFill.style.width = `${healthPercent * 100}%`;
+  healthText.textContent = `HP ${Math.round(health)}`;
+  healthTrack.setAttribute("aria-valuemax", String(maxHealth));
+  healthTrack.setAttribute("aria-valuenow", String(Math.round(health)));
+  previousHealthPercent = healthPercent;
+
+  const meter = Math.max(0, Math.min(maxMeter, Number(fighter.meter) || 0));
+  const meterRatio = meter / maxMeter;
+  const percent = Math.round(meterRatio * 100);
+  specialMeterReady = meterRatio >= 1;
+  specialMeterLocked = !specialMeterReady;
+  meterText.textContent = specialMeterReady ? "READY" : "SPECIAL";
+  meterPercent.textContent = `${percent}%`;
+  meterTrack.setAttribute("aria-valuemax", String(maxMeter));
+  meterTrack.setAttribute("aria-valuenow", String(meter));
+  meterSegmentFills.forEach((fill, index) => {
+    const segmentProgress = Math.max(0, Math.min(1, meterRatio * 10 - index));
+    fill.style.width = `${segmentProgress * 100}%`;
+  });
+  const circumference = 2 * Math.PI * 46;
+  specialMeterRingFill.style.strokeDashoffset = String(circumference * (1 - meterRatio));
+  specialButton.classList.toggle("is-locked", !specialMeterReady);
+  specialButton.classList.toggle("is-ready", specialMeterReady);
+  updateSpecialActionLabel(selectedHeroId);
 }
 
 function renderHeroPicker() {
@@ -272,6 +355,16 @@ function sendAction(action) {
     return;
   }
   if (latestRoomStatus?.phase !== "fighting") return;
+  if (action === "special" && specialButton.classList.contains("is-locked")) {
+    window.clearTimeout(specialShakeTimer);
+    specialButton.classList.remove("locked-shake");
+    void specialButton.offsetWidth;
+    specialButton.classList.add("locked-shake");
+    specialShakeTimer = window.setTimeout(() => {
+      specialButton.classList.remove("locked-shake");
+      specialShakeTimer = 0;
+    }, 240);
+  }
   sequence += 1;
   const payload = { seq: sequence, action };
   socket.emit("input:action", payload);
@@ -532,6 +625,7 @@ socket.on("room:status", (status) => {
   const previousPhase = latestRoomStatus?.phase;
   if (previousPhase !== status.phase) blurActiveControl();
   latestRoomStatus = status;
+  if (status.phase !== "fighting") resetSpecialMeterState();
   renderLobbyRoster(status.players);
   updateLobbyStatus(status);
   const lobbyVisible = status.phase === "lobby" || status.phase === "countdown";
@@ -574,6 +668,7 @@ socket.on("state:snapshot", (snapshot) => {
   if (snapshot.phase === "matchEnd" && latestRoomStatus?.players) {
     updateRematchStatus(latestRoomStatus);
   }
+  if (snapshot.phase !== "fighting") resetSpecialMeterState();
   if (snapshot.phase === "countdown") {
     lobbyOverlay.hidden = false;
     lobbyStatusLine.textContent = `Starting in ${Math.max(1, Math.ceil(snapshot.timer))}`;
@@ -585,8 +680,7 @@ socket.on("state:snapshot", (snapshot) => {
   if (!snapshot.fighters || !joinedSlot) return;
   const fighter = snapshot.fighters[joinedSlot - 1];
   if (!fighter) return;
-  healthText.textContent = `HP ${fighter.hp}`;
-  meterText.textContent = `METER ${fighter.meter}`;
+  if (snapshot.phase === "fighting") updateVitals(fighter);
   renderKeyboardDebug();
 });
 
@@ -805,9 +899,10 @@ function clearBlock() {
 function refreshActionButton(action) {
   const button = actionButtons.get(action);
   if (button) {
+    const lockedSpecial = action === "special" && button.classList.contains("is-locked");
     button.classList.toggle(
       "pressed",
-      touchPressedActions.has(action) || keyboardMapper.isActionPressed(action)
+      !lockedSpecial && (touchPressedActions.has(action) || keyboardMapper.isActionPressed(action))
     );
   }
 }

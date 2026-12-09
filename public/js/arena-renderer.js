@@ -205,21 +205,88 @@
         const status = document.createElement("span");
         status.className = "fighter-hud-status";
         status.textContent = "OPEN";
-        const health = document.createElement("div");
-        health.className = "fighter-meter";
+        const vitals = document.createElement("div");
+        vitals.className = "fighter-vitals";
+        const health = document.createElement("section");
+        health.className = "fighter-vital fighter-vital-health";
+        const healthHeading = document.createElement("div");
+        healthHeading.className = "fighter-vital-heading";
+        const healthLabel = document.createElement("span");
+        healthLabel.className = "fighter-vital-label";
+        healthLabel.textContent = "HP";
+        const healthValue = document.createElement("strong");
+        healthValue.className = "fighter-vital-value";
+        healthValue.textContent = String(config.game.maxHealth);
+        healthHeading.append(healthLabel, healthValue);
+        const healthTrack = document.createElement("div");
+        healthTrack.className = "fighter-health-track";
+        healthTrack.setAttribute("role", "progressbar");
+        healthTrack.setAttribute("aria-label", "Health");
+        healthTrack.setAttribute("aria-valuemin", "0");
+        healthTrack.setAttribute("aria-valuemax", String(config.game.maxHealth));
         const healthFill = document.createElement("span");
-        health.append(healthFill);
-        const meter = document.createElement("div");
-        meter.className = "fighter-meter";
-        const meterFill = document.createElement("span");
-        meter.append(meterFill);
+        healthFill.className = "fighter-health-fill";
+        const healthGhost = document.createElement("span");
+        healthGhost.className = "fighter-health-ghost";
+        healthTrack.append(healthGhost, healthFill);
+        health.append(healthHeading, healthTrack);
+
+        const special = document.createElement("section");
+        special.className = "fighter-vital fighter-vital-special";
+        const specialHeading = document.createElement("div");
+        specialHeading.className = "fighter-vital-heading";
+        const specialIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        specialIcon.classList.add("fighter-lightning-icon");
+        specialIcon.setAttribute("viewBox", "0 0 24 24");
+        specialIcon.setAttribute("aria-hidden", "true");
+        const specialPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        specialPath.setAttribute("d", "M13.5 1.8 5 13h5.7l-.5 9.2L19 10.8h-5.8l.3-9z");
+        specialIcon.append(specialPath);
+        const specialLabel = document.createElement("span");
+        specialLabel.className = "fighter-vital-label fighter-special-label";
+        specialLabel.textContent = "SPECIAL";
+        const specialValue = document.createElement("strong");
+        specialValue.className = "fighter-vital-value";
+        specialValue.textContent = "0%";
+        specialHeading.append(specialIcon, specialLabel, specialValue);
+        const specialTrack = document.createElement("div");
+        specialTrack.className = "fighter-special-track";
+        specialTrack.setAttribute("role", "progressbar");
+        specialTrack.setAttribute("aria-label", "Special charge");
+        specialTrack.setAttribute("aria-valuemin", "0");
+        specialTrack.setAttribute("aria-valuemax", String(config.game.maxMeter));
+        const specialFills = [];
+        for (let segment = 0; segment < 10; segment += 1) {
+          const cell = document.createElement("span");
+          cell.className = "fighter-special-segment";
+          const fill = document.createElement("span");
+          cell.append(fill);
+          specialTrack.append(cell);
+          specialFills.push(fill);
+        }
+        special.append(specialHeading, specialTrack);
         const score = document.createElement("small");
         score.className = "fighter-hud-score";
         score.textContent = "ROUNDS 0";
         header.append(name, status);
-        card.append(header, health, meter, score);
+        vitals.append(health, special);
+        card.append(header, vitals, score);
         this.hudElement.append(card);
-        this.hudCards.push({ name, status, healthFill, meterFill, score });
+        this.hudCards.push({
+          card,
+          name,
+          status,
+          healthTrack,
+          healthValue,
+          healthFill,
+          healthGhost,
+          previousHealthPercent: null,
+          specialLabel,
+          specialValue,
+          specialTrack,
+          specialFills,
+          score
+        });
       }
     }
 
@@ -315,10 +382,38 @@
             : fighter && !fighter.alive
               ? "KO"
               : "CONNECTED";
-        const hp = fighter ? Math.max(0, Math.min(1, fighter.hp / config.game.maxHealth)) : 0;
-        const meter = fighter ? Math.max(0, Math.min(1, fighter.meter / config.game.maxMeter)) : 0;
+        const health = fighter && Number.isFinite(fighter.hp)
+          ? Math.max(0, Math.min(config.game.maxHealth, fighter.hp))
+          : 0;
+        const hp = health / config.game.maxHealth;
+        const meter = fighter && Number.isFinite(fighter.meter)
+          ? Math.max(0, Math.min(config.game.maxMeter, fighter.meter))
+          : 0;
+        const meterRatio = meter / config.game.maxMeter;
+        const meterPercent = Math.round(meterRatio * 100);
+        const previousHp = card.previousHealthPercent;
+        if (previousHp !== null && hp < previousHp) {
+          card.healthGhost.style.transition = "none";
+          card.healthGhost.style.width = `${previousHp * 100}%`;
+          void card.healthGhost.offsetWidth;
+          card.healthGhost.style.transition = "";
+        } else {
+          card.healthGhost.style.width = `${hp * 100}%`;
+        }
+        card.healthGhost.style.width = `${hp * 100}%`;
         card.healthFill.style.width = `${hp * 100}%`;
-        card.meterFill.style.width = `${meter * 100}%`;
+        card.healthValue.textContent = String(Math.round(health));
+        card.healthTrack.setAttribute("aria-valuenow", String(Math.round(health)));
+        card.previousHealthPercent = hp;
+        card.specialLabel.textContent = meterRatio >= 1 ? "READY" : "SPECIAL";
+        card.specialValue.textContent = `${meterPercent}%`;
+        card.specialTrack.setAttribute("aria-valuenow", String(meter));
+        card.specialFills.forEach((fill, index) => {
+          const segmentProgress = Math.max(0, Math.min(1, meterRatio * 10 - index));
+          fill.style.width = `${segmentProgress * 100}%`;
+        });
+        card.card.classList.toggle("is-special-ready", meterRatio >= 1);
+        card.specialTrack.classList.toggle("is-ready", meterRatio >= 1);
         card.score.textContent = `ROUNDS ${snapshot?.score?.[i] || 0}`;
       }
     }
@@ -331,6 +426,26 @@
 
     drawFighter(context, fighter, now) {
       if (!fighter) return;
+      if (fighter.alive && fighter.meter >= config.game.maxMeter) {
+        const alpha = this.reducedMotion.matches ? 0.12 : 0.105 + Math.sin(now / 310) * 0.025;
+        const centerY = fighter.y - 128;
+        const aura = context.createRadialGradient(
+          fighter.x,
+          centerY,
+          12,
+          fighter.x,
+          centerY,
+          190
+        );
+        aura.addColorStop(0, `rgba(245, 179, 53, ${alpha})`);
+        aura.addColorStop(1, "rgba(245, 179, 53, 0)");
+        context.save();
+        context.fillStyle = aura;
+        context.beginPath();
+        context.arc(fighter.x, centerY, 190, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+      }
       Heroes.draw(context, fighter.heroId, {
         x: fighter.x,
         y: fighter.y,

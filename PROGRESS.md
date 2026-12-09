@@ -227,6 +227,33 @@ Status: Implemented; automated checks passed, manual device checks remain unveri
 ### Next
 Stop for approval before Milestone 4.
 
+## Health and special meter clarity
+
+Status: Implemented; automated browser, unit, and multiplayer checks passed.
+
+### Done
+- Added shared CSS color tokens for health red, special amber, the lighter damage trail, and dark meter tracks. Player colors remain limited to fighter names and frames.
+- Rebuilt the desktop four-player HUD with labeled HP and SPECIAL/READY values, a thick solid health bar, and a thin 10-segment special meter with a lightning icon.
+- Added a fading HP damage trail, smooth segmented meter fill, ready-state glow/pulse, and a subtle amber aura around fully charged fighters. Reduced-motion mode uses a static glow.
+- Replaced the controller's plain HP/METER text with compact labeled bars, shown only while fighting. The Special button now shows a meter ring, locked and ready states, and a brief shake on locked presses while still sending the existing action event for server rejection.
+- Added the requested color legend to HOW TO PLAY. Exposed only the existing max HP/meter values through the controller's presentation-config response; gameplay events and authority were unchanged.
+- Added a Playwright regression test and script. No dependencies were added.
+
+### Verification
+- `npm run test:browser:meter`: passed. Verified four HUD cards do not overlap at 1280x720 and 1920x1080, the red/amber colors and thickness/segmentation, HP ghost trail, 40% controller ring, locked-special shake and existing action event, server rejection without damage, READY state, and reduced-motion glow without pulse. Captured both desktop sizes, a 740x360 controller view, and a grayscale desktop view.
+- `npm run test:browser:lobby`: passed at 640x360, 740x360, 844x390, 932x430 landscape, and 360x640 portrait.
+- `npm run test:browser`: passed controller keyboard browser assertions.
+- `npm test`: passed combat, controller keyboard, snapshot buffer, and multiplayer bot suites.
+- JavaScript syntax checks and `git diff --check`: passed.
+- Screenshots are saved in the system temporary directory `shadowbound-meter-hud`.
+
+### Manual tests still unverified
+- Physical device readability, touch feel, and color-vision testing on real hardware.
+- Physical reduced-motion behavior and older mobile GPU rendering.
+
+### Known Issues
+- None observed in automated checks.
+
 ## Controller lobby landscape layout
 
 Status: Implemented; automated browser-emulated checks passed.

@@ -39,7 +39,11 @@ function createServer() {
       heroIds: HERO_IDS,
       heroInfo: HERO_INFO,
       fighterColors: config.arena.fighterColors,
-      lobby: config.lobby
+      lobby: config.lobby,
+      game: {
+        maxHealth: config.game.maxHealth,
+        maxMeter: config.game.maxMeter
+      }
     })};`);
   });
 

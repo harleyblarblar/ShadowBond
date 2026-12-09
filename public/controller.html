@@ -36,8 +36,27 @@
       <strong id="identity">CONTROLLER</strong>
       <span id="connectionStatus" class="connection-status">OFFLINE</span>
       <span class="controller-room-code">ROOM <b id="roomCodeText">-----</b></span>
-      <span id="healthText" class="top-vital">HP 1000</span>
-      <span id="meterText" class="top-vital">METER 0</span>
+      <div class="top-vital top-vital-health" role="group" aria-label="Health">
+        <div class="controller-vital-heading">
+          <span id="healthText">HP 1000</span>
+        </div>
+        <div id="healthTrack" class="controller-vital-track controller-health-track"
+          role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="1000">
+          <span id="healthGhost" class="controller-health-ghost"></span>
+          <span id="healthFill" class="controller-health-fill"></span>
+        </div>
+      </div>
+      <div class="top-vital top-vital-special" role="group" aria-label="Special charge">
+        <div class="controller-vital-heading">
+          <svg class="controller-lightning-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13.5 1.8 5 13h5.7l-.5 9.2L19 10.8h-5.8l.3-9z"></path>
+          </svg>
+          <span id="meterText">SPECIAL</span>
+          <strong id="meterPercent">0%</strong>
+        </div>
+        <div id="meterTrack" class="controller-vital-track controller-special-track"
+          role="progressbar" aria-label="Special charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+      </div>
     </header>
 
     <section id="leftZone" class="left-zone" aria-label="Movement joystick zone">
@@ -60,8 +79,13 @@
       <button class="action-button heavy-button" data-action="heavy" type="button" aria-keyshortcuts="K">
         <span class="action-label">HEAVY</span><kbd class="keyboard-hint">K</kbd>
       </button>
-      <button class="action-button special-button" data-action="special" type="button" aria-keyshortcuts="L">
-        <span class="action-label">SPECIAL</span>
+      <button class="action-button special-button" data-action="special" type="button"
+        aria-keyshortcuts="L" aria-disabled="false">
+        <svg class="special-meter-ring" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="special-meter-ring-track" cx="50" cy="50" r="46"></circle>
+          <circle id="specialMeterRingFill" class="special-meter-ring-fill" cx="50" cy="50" r="46"></circle>
+        </svg>
+        <span id="specialActionLabel" class="action-label">SPECIAL</span>
         <small id="specialActionName" class="special-detail"></small>
         <kbd class="keyboard-hint">L</kbd>
       </button>

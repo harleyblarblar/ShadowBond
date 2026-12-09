@@ -9,6 +9,10 @@
   --violet: #8b79ff;
   --blue: #57a7ff;
   --danger: #ff6b78;
+  --health-red: #e5484d;
+  --health-ghost: #ffaaa4;
+  --special-amber: #f5b335;
+  --vital-track: #252b3b;
 }
 
 * { box-sizing: border-box; }
@@ -541,7 +545,7 @@ button { cursor: pointer; }
   right: max(16px, calc(env(safe-area-inset-right) + 16px));
   height: 42px;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr) minmax(76px, 100px) minmax(88px, 112px);
   align-items: center;
   gap: clamp(5px, 1vw, 10px);
   pointer-events: none;
@@ -567,13 +571,66 @@ button { cursor: pointer; }
 .controller-room-code b { color: var(--text); }
 .top-vital {
   display: none;
-  justify-self: end;
-  color: #d8dbea;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  min-width: 0;
+  align-self: center;
+  gap: 3px;
 }
-.controller-shell.is-match .top-vital { display: block; }
+.controller-shell.is-match .top-vital { display: grid; }
+.controller-vital-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  color: #f4f4fa;
+  font-size: 10px;
+  font-weight: 850;
+  line-height: 1;
+  white-space: nowrap;
+}
+.controller-vital-heading > span { overflow: hidden; text-overflow: ellipsis; }
+.controller-vital-heading > strong {
+  margin-left: auto;
+  color: var(--special-amber);
+  font-variant-numeric: tabular-nums;
+}
+.top-vital-health .controller-vital-heading { color: var(--health-red); }
+.top-vital-health .controller-vital-heading > span { color: #f4f4fa; }
+.controller-lightning-icon {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  fill: var(--special-amber);
+}
+.controller-vital-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--vital-track);
+}
+.controller-health-track {
+  display: block;
+  height: 7px;
+}
+.controller-special-track { height: 5px; }
+.controller-vital-segment { position: relative; min-width: 0; background: var(--vital-track); }
+.controller-vital-segment > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: var(--special-amber);
+  transition: width 180ms ease-out;
+}
+.controller-health-ghost,
+.controller-health-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+}
+.controller-health-ghost { background: var(--health-ghost); transition: width 650ms ease-out; }
+.controller-health-fill { z-index: 1; background: var(--health-red); transition: width 130ms ease-out; }
 .join-card label { color: var(--muted); font-size: 11px; letter-spacing: 0.12em; }
 .join-card > input {
   width: 100%;
@@ -682,8 +739,59 @@ button { cursor: pointer; }
 .heavy-button { left: 0; bottom: 0; }
 .special-button { right: 0; top: 0; }
 .special-button {
+  position: absolute;
+  isolation: isolate;
+  overflow: visible;
   padding: 5px;
   line-height: 1.05;
+}
+.special-meter-ring {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.special-meter-ring circle { fill: none; }
+.special-meter-ring-track { stroke: rgba(245, 179, 53, 0.24); stroke-width: 3; }
+.special-meter-ring-fill {
+  stroke: var(--special-amber);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 289.03;
+  stroke-dashoffset: 289.03;
+  transition: stroke-dashoffset 180ms ease-out;
+}
+.special-button > :not(.special-meter-ring) { position: relative; z-index: 1; }
+.special-button.is-locked {
+  border-color: #514a3a;
+  background: #171a22;
+  color: #c4bdad;
+}
+.special-button.is-locked .action-label,
+.special-button.is-locked .special-detail { color: #b6ad98; }
+.special-button.is-ready {
+  border-color: var(--special-amber);
+  animation: special-ready-pulse 1.5s ease-in-out infinite;
+}
+.special-button.is-ready .action-label { color: var(--special-amber); }
+.special-button.is-locked.locked-shake { animation: special-locked-shake 220ms ease-in-out; }
+.special-button.is-locked.pressed {
+  transform: none;
+  border-color: #514a3a;
+  background: #171a22;
+}
+@keyframes special-ready-pulse {
+  0%, 100% { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24), 0 0 8px rgba(245, 179, 53, 0.32); }
+  50% { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), 0 0 19px rgba(245, 179, 53, 0.72); }
+}
+@keyframes special-locked-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
 }
 .action-label {
   max-width: 100%;
@@ -976,6 +1084,14 @@ button { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   .practice-hint { transition: none; }
+  .special-button.is-ready {
+    animation: none;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24), 0 0 12px rgba(245, 179, 53, 0.6);
+  }
+  .special-meter-ring-fill,
+  .controller-vital-segment > span,
+  .controller-health-fill,
+  .controller-health-ghost { transition: none; }
 }
 
 .rotate-overlay {
@@ -1108,19 +1224,83 @@ button { cursor: pointer; }
   font-size: clamp(10px, 1.2vw, 13px);
 }
 .fighter-hud-name {
+  color: var(--fighter-color);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .fighter-hud-status { color: var(--muted); font-size: 10px; white-space: nowrap; }
-.fighter-meter {
-  height: 6px;
-  border-radius: 4px;
-  background: #252b3b;
-  overflow: hidden;
-  margin-top: 6px;
+.fighter-vitals {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
-.fighter-meter > span { display: block; height: 100%; background: var(--fighter-color); }
+.fighter-vital { min-width: 0; }
+.fighter-vital-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+.fighter-vital-label {
+  color: var(--health-red);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+.fighter-vital-value {
+  margin-left: auto;
+  color: #f4f4fa;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.fighter-vital-special .fighter-vital-label,
+.fighter-vital-special .fighter-vital-value { color: var(--special-amber); }
+.fighter-lightning-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: var(--special-amber);
+}
+.fighter-health-track {
+  position: relative;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--vital-track);
+  overflow: hidden;
+}
+.fighter-health-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+}
+.fighter-health-ghost { background: var(--health-ghost); transition: width 650ms ease-out; }
+.fighter-health-fill { z-index: 1; background: var(--health-red); transition: width 130ms ease-out; }
+.fighter-special-track {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 3px;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--vital-track);
+}
+.fighter-special-segment { position: relative; min-width: 0; background: var(--vital-track); }
+.fighter-special-segment > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: var(--special-amber);
+  transition: width 180ms ease-out;
+}
+.fighter-hud.is-special-ready .fighter-special-track {
+  box-shadow: 0 0 12px rgba(245, 179, 53, 0.65);
+  animation: special-ready-pulse 1.5s ease-in-out infinite;
+}
+.fighter-hud.is-special-ready .fighter-special-label { color: var(--special-amber); }
 .fighter-hud-score {
   display: block;
   margin-top: 6px;
@@ -1201,3 +1381,12 @@ button { cursor: pointer; }
   pointer-events: none;
 }
 .keyboard-debug[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fighter-hud.is-special-ready .fighter-special-track {
+    animation: none;
+    box-shadow: 0 0 12px rgba(245, 179, 53, 0.65);
+  }
+  .fighter-special-segment > span,
+  .fighter-health-fill,
+  .fighter-health-ghost { transition: none; }
+}
