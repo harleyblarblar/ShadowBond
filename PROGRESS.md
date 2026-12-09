@@ -279,6 +279,27 @@ Status: Implemented; automated browser-emulated checks passed.
 ### Known Issues
 - None observed in the automated layout and interaction checks.
 
+## Smooth hero animation renderer
+
+Status: Implemented; automated browser assertions passed.
+
+### Done
+- Kept one persistent animation object per fighter slot and passed it to `Heroes.draw` on every arena frame, with continuous `performance.now()` time.
+- Derived signed forward speed from successive interpolated x positions. The renderer uses the newest snapshot's hero state, facing, and animation progress while retaining interpolated positions from the 100 ms render delay.
+- Kept the existing `requestAnimationFrame` render loop and reset velocity history only when the snapshot buffer detects a round reset.
+- Added a browser regression for position interpolation, latest-snapshot state/progress, continuous time, signed speed, persistent animation identity, and allowed round-reset snapping.
+
+### Verification
+- `npm run test:browser:rendering`: passed all renderer animation assertions.
+- `npm test`: passed combat, keyboard mapper, snapshot buffer, and multiplayer bot suites.
+- JavaScript syntax checks and `git diff --check`: passed.
+
+### Manual tests still unverified
+- Physical device frame pacing and animation smoothness on high-refresh displays.
+
+### Known Issues
+- None observed in automated checks.
+
 ## Controller keyboard diagnostics and regression test
 
 Status: Implemented and automated checks passed.

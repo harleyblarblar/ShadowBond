@@ -426,6 +426,20 @@
 
     drawFighter(context, fighter, now) {
       if (!fighter) return;
+      const latestFighter = this.latestSnapshot?.fighters?.[fighter.slot - 1];
+      const currentFighter = latestFighter?.slot === fighter.slot ? latestFighter : fighter;
+      const anim = this.heroAnimations[fighter.slot - 1];
+      const elapsedMs = now - anim.motionAt;
+      const speed = Number.isFinite(anim.motionX)
+        && Number.isFinite(anim.motionAt)
+        && elapsedMs > 0
+        && elapsedMs <= 100
+        ? ((fighter.x - anim.motionX) * 1000 / elapsedMs)
+          * (currentFighter.facing < 0 ? -1 : 1)
+        : 0;
+      anim.motionX = fighter.x;
+      anim.motionAt = now;
+
       if (fighter.alive && fighter.meter >= config.game.maxMeter) {
         const alpha = this.reducedMotion.matches ? 0.12 : 0.105 + Math.sin(now / 310) * 0.025;
         const centerY = fighter.y - 128;
@@ -446,19 +460,20 @@
         context.fill();
         context.restore();
       }
-      Heroes.draw(context, fighter.heroId, {
+      Heroes.draw(context, currentFighter.heroId || fighter.heroId, {
         x: fighter.x,
         y: fighter.y,
-        facing: fighter.facing,
-        state: heroState(fighter),
+        facing: currentFighter.facing,
+        state: heroState(currentFighter),
         t: now / 1000,
-        p: Number.isFinite(fighter.p)
-          ? Math.max(0, Math.min(1, fighter.p))
-          : Number.isFinite(fighter.attackProgress)
-            ? Math.max(0, Math.min(1, fighter.attackProgress))
+        p: Number.isFinite(currentFighter.p)
+          ? Math.max(0, Math.min(1, currentFighter.p))
+          : Number.isFinite(currentFighter.attackProgress)
+            ? Math.max(0, Math.min(1, currentFighter.attackProgress))
           : 0,
         ring: colors[fighter.slot - 1],
-        anim: this.heroAnimations[fighter.slot - 1]
+        anim,
+        speed
       });
     }
 
