@@ -3,6 +3,7 @@ const { io: createClient } = require("socket.io-client");
 const { createServer } = require("../server");
 const config = require("../shared/config");
 const { HERO_IDS } = require("../shared/constants");
+const Maps = require("../shared/maps");
 const { createFighter, stepRoom } = require("../server/simulation");
 
 let snapshotWaitSequence = 0;
@@ -154,7 +155,7 @@ async function main() {
     const clampedSpawn = createFighter({
       slot: 1,
       heroId: HERO_IDS[0],
-      spawn: { x: 0, y: config.arena.groundY, platformId: null }
+      spawn: { x: 0, y: Maps.get("citadel").groundY, platformId: null }
     });
     assert.equal(
       clampedSpawn.x,
@@ -238,8 +239,9 @@ async function main() {
       HERO_IDS[2],
       HERO_IDS[3]
     ], "players may choose the same cosmetic hero");
-    assert.deepEqual(status.players.map((player) => player.spawn), config.arena.playerSpawns);
-    assert.deepEqual(status.platforms, config.arena.platforms);
+    assert.equal(status.mapId, "citadel");
+    assert.deepEqual(status.players.map((player) => player.spawn), Maps.get("citadel").spawns);
+    assert.deepEqual(status.platforms, Maps.get("citadel").platforms);
     const notReadyStart = await emitAck(host, "host:start");
     assert.equal(notReadyStart.error.code, "NOT_READY", "the host cannot start until every player is ready");
     assert.equal(roomManager.getRoom(created.roomCode).game.phase, "lobby");
@@ -474,7 +476,7 @@ async function main() {
       const fighter = combatRoom.game.fighters[index];
       if (!fighter) continue;
       fighter.x = [500, 550, 590, 610][index];
-      fighter.y = config.arena.groundY;
+      fighter.y = Maps.get("citadel").groundY;
       fighter.velocityY = 0;
       fighter.grounded = true;
       fighter.platformId = null;
@@ -589,8 +591,11 @@ async function main() {
       emitHeld(player2, 401);
       emitHeld(third, 401);
       emitHeld(fifth, 401);
+      const upperLeftPlatform = Maps.get("citadel").platforms[0];
+      const platformEntryX = upperLeftPlatform.x
+        + config.game.standingHurtbox.width / 2 + 5;
       const movedTowardPlatform = waitForSnapshot(host, (snapshot) =>
-        snapshot.phase === "fighting" && snapshot.fighters[0].x >= 290
+        snapshot.phase === "fighting" && snapshot.fighters[0].x >= platformEntryX
       );
       emitHeld(reconnectPlayer1, 402, { right: true });
       await movedTowardPlatform;
@@ -599,14 +604,20 @@ async function main() {
       const landedSnapshot = await waitForSnapshot(host, (snapshot) =>
         snapshot.phase === "fighting"
         && snapshot.fighters[0].grounded
-        && snapshot.fighters[0].platformId === "upper-left"
+        && snapshot.fighters[0].platformId === upperLeftPlatform.id
       );
-      assert.equal(landedSnapshot.fighters[0].y, config.arena.platforms[0].y);
+      assert.equal(landedSnapshot.fighters[0].y, upperLeftPlatform.y);
+      assert.ok(
+        landedSnapshot.fighters[0].x - config.game.standingHurtbox.width / 2 >= upperLeftPlatform.x
+          && landedSnapshot.fighters[0].x + config.game.standingHurtbox.width / 2
+          <= upperLeftPlatform.x + upperLeftPlatform.width,
+        "the full standing hurtbox must overlap the platform when landing"
+      );
 
       emitHeld(reconnectPlayer1, 405, { crouch: true });
       const droppedSnapshot = await waitForSnapshot(host, (snapshot) =>
         snapshot.phase === "fighting"
-        && snapshot.fighters[0].y > config.arena.platforms[0].y + config.arena.platforms[0].height
+        && snapshot.fighters[0].y > Maps.get("citadel").platforms[0].y + Maps.get("citadel").platforms[0].height
         && snapshot.fighters[0].platformId !== "upper-left"
       );
       assert.equal(droppedSnapshot.fighters[0].grounded, false);
@@ -625,7 +636,7 @@ async function main() {
           const fighter = activeRoom.game.fighters[index];
           if (!fighter) continue;
           fighter.x = xPositions[index];
-          fighter.y = config.arena.groundY;
+          fighter.y = Maps.get("citadel").groundY;
           fighter.velocityY = 0;
           fighter.grounded = true;
           fighter.platformId = null;

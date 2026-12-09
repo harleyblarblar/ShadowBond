@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const config = require("../shared/config");
+const Maps = require("../shared/maps");
 const { PHASES } = require("../shared/constants");
 const {
   createFighter,
@@ -8,12 +9,13 @@ const {
   stepRoom
 } = require("../server/simulation");
 const { startAttack, stepCombat } = require("../server/combat");
+const citadel = Maps.get("citadel");
 
 function createFixture(slotCount = 4) {
   const players = Array(config.room.maxPlayers).fill(null);
   const game = createGameState();
   for (let index = 0; index < slotCount; index += 1) {
-    const spawn = { ...config.arena.playerSpawns[index] };
+    const spawn = { ...citadel.spawns[index] };
     players[index] = {
       slot: index + 1,
       heroId: "warden",
@@ -24,7 +26,7 @@ function createFixture(slotCount = 4) {
     };
     game.fighters[index] = createFighter(players[index]);
   }
-  return { players, game, paused: false };
+  return { players, game, mapId: citadel.id, paused: false };
 }
 
 function settleAttack(fighters, players, frames = 30) {
@@ -39,12 +41,12 @@ function testMultiTargetMeterAndHitstun() {
   const room = createFixture();
   const [attacker, first, second, third] = room.game.fighters;
   attacker.x = 500;
-  attacker.y = config.arena.groundY;
+  attacker.y = citadel.groundY;
   attacker.facing = 1;
   first.x = 550;
   second.x = 590;
   third.x = 610;
-  for (const target of [first, second, third]) target.y = config.arena.groundY;
+  for (const target of [first, second, third]) target.y = citadel.groundY;
 
   assert.equal(startAttack(attacker, "light", false).ok, true);
   const events = [];
@@ -69,7 +71,7 @@ function testBlockingAndSpecialMeter() {
   const [attacker, defender] = room.game.fighters;
   attacker.x = 500;
   defender.x = 550;
-  attacker.y = defender.y = config.arena.groundY;
+  attacker.y = defender.y = citadel.groundY;
   room.players[1].heldInputs.block = true;
 
   assert.equal(startAttack(attacker, "light", false).ok, true);
@@ -223,7 +225,7 @@ function testTimeoutAndSuddenDeath() {
   const [attacker, defender] = suddenDeathRoom.game.fighters;
   attacker.x = 500;
   defender.x = 550;
-  attacker.y = defender.y = config.arena.groundY;
+  attacker.y = defender.y = citadel.groundY;
   attacker.facing = 1;
   assert.equal(startAttack(attacker, "light", false).ok, true);
   for (let frame = 0; frame < Math.ceil(

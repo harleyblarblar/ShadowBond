@@ -1,5 +1,6 @@
 const config = require("../shared/config");
 const { PHASES } = require("../shared/constants");
+const Maps = require("../shared/maps");
 const {
   getAttackHitbox,
   getHurtbox,
@@ -62,6 +63,10 @@ function clampFighter(fighter) {
   const halfWidth = config.game.standingHurtbox.width / 2;
   const rightLimit = Math.max(halfWidth, config.arena.width - halfWidth);
   fighter.x = Math.min(rightLimit, Math.max(halfWidth, fighter.x));
+}
+
+function arenaMapFor(room) {
+  return Maps.get(room.mapId === "random" ? "citadel" : room.mapId);
 }
 
 function horizontalOverlap(a, b) {
@@ -127,6 +132,7 @@ function applySoftPush(fighters, players) {
 
 function moveFighter(room, player, fighter, dt) {
   if (!fighter.alive || !player.connected || room.paused) return;
+  const map = arenaMapFor(room);
   if (fighter.hitstunRemainingMs > 0) {
     fighter.state = "hit";
     return;
@@ -159,7 +165,7 @@ function moveFighter(room, player, fighter, dt) {
   clampFighter(fighter);
 
   if (fighter.grounded && fighter.platformId) {
-    const support = config.arena.platforms.find((platform) => platform.id === fighter.platformId);
+    const support = map.platforms.find((platform) => platform.id === fighter.platformId);
     const halfWidth = config.game.standingHurtbox.width / 2;
     if (!support || fighter.x + halfWidth <= support.x || fighter.x - halfWidth >= support.x + support.width) {
       fighter.grounded = false;
@@ -173,7 +179,7 @@ function moveFighter(room, player, fighter, dt) {
   }
 
   if (fighter.dropThroughPlatformId) {
-    const droppedPlatform = config.arena.platforms.find(
+    const droppedPlatform = map.platforms.find(
       (platform) => platform.id === fighter.dropThroughPlatformId
     );
     if (droppedPlatform && fighter.y > droppedPlatform.y + droppedPlatform.height) {
@@ -182,7 +188,7 @@ function moveFighter(room, player, fighter, dt) {
   }
 
   if (!fighter.grounded && fighter.velocityY >= 0) {
-    for (const platform of config.arena.platforms) {
+    for (const platform of map.platforms) {
       if (platform.id === fighter.dropThroughPlatformId) continue;
       if (previousY > platform.y || fighter.y < platform.y) continue;
       const halfWidth = config.game.standingHurtbox.width / 2;
@@ -196,8 +202,8 @@ function moveFighter(room, player, fighter, dt) {
     }
   }
 
-  if (fighter.y >= config.arena.groundY) {
-    fighter.y = config.arena.groundY;
+  if (fighter.y >= map.groundY) {
+    fighter.y = map.groundY;
     fighter.velocityY = 0;
     fighter.grounded = true;
     fighter.platformId = null;
@@ -473,6 +479,7 @@ function snapshotAnimationProgress(fighter, state) {
 function createSnapshot(room) {
   const game = room.game;
   return {
+    mapId: room.mapId || "citadel",
     tick: game.tick,
     phase: game.phase,
     timer: game.timer,

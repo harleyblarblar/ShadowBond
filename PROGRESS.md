@@ -437,3 +437,33 @@ Status: Implemented; browser-emulated visual and interaction checks passed
 
 ### Next
 Stop for approval before Milestone 4.
+
+## Selectable arenas
+
+Status: Implemented; automated server and browser checks passed. Physical-device checks remain unverified.
+
+### Done
+- Added canonical UMD map data in `shared/maps.js` for Citadel, Forge, Graveyard, Thornwood, and Abyss, including ground level, one-way platforms, themes, and four spawn points.
+- Replaced the fixed arena geometry in server simulation and room spawning with the selected map's data. Map changes refresh lobby fighter spawns; `random` resolves to a concrete map server-side when the match starts.
+- Added host-only, lobby-only, validated and rate-limited `host:setMap`, with map IDs in room status and snapshots. The selected map is remembered by the desktop and sent on create/resume; controllers display it read-only.
+- Added the desktop map carousel and Arena-rendered thumbnail, plus server delivery of `/shared/maps.js`.
+- Added map data/server regression tests for spawn surfaces and wall insets, authorization, phase restrictions, invalid maps, rate limiting, random selection, map status/snapshots, and matches on every map.
+- Corrected the existing platform-landing bot setup so it moves the full standing hurtbox onto the platform before jumping; this strengthens the geometry assertion and avoids a timing-dependent 5-unit-short approach.
+- No dependencies were added.
+
+### Verification
+- `npm test`: passed combat, controller keyboard, snapshot buffer, multiplayer bot, and map suites.
+- `npm run test:browser:maps`: passed in Chromium. Verified the remembered map is sent on host create and resume, the carousel and rendered thumbnail, lobby map synchronization to controllers, and server resolution of RANDOM at match start.
+- `node --check` on changed server, client, and map-test JavaScript: passed.
+- `git diff --check`: passed.
+- One earlier full-suite run hit the pre-existing platform-landing wait threshold; after correcting the test setup to require the full fighter footprint on the platform, the full suite passed.
+
+### Manual tests still unverified
+- Physical-phone map display, cross-network host/controller sessions, and device-specific viewport behavior.
+- Production multi-room load and visual comparison of every map on physical displays.
+
+### Known Issues
+- None observed in automated checks.
+
+### Next
+Stop for approval before starting another milestone. Do not deploy.

@@ -20,6 +20,7 @@ const lobbyPlayerName = document.querySelector("#lobbyPlayerName");
 const lobbyHeroName = document.querySelector("#lobbyHeroName");
 const lobbyHeroTagline = document.querySelector("#lobbyHeroTagline");
 const lobbyStatusLine = document.querySelector("#lobbyStatus");
+const lobbyMapName = document.querySelector("#lobbyMapName");
 const lobbyOverlay = document.querySelector("#lobbyOverlay");
 const readyButton = document.querySelector("#readyButton");
 const heroCard = document.querySelector("#heroCard");
@@ -63,6 +64,7 @@ const actionButtons = new Map(
   [...document.querySelectorAll(".action-button")].map((button) => [button.dataset.action, button])
 );
 const heroIds = window.Heroes.ids;
+const Maps = window.Maps;
 const heroTaglines = window.SHADOWBOUND_CONFIG?.heroInfo || {};
 const fighterColors = window.SHADOWBOUND_CONFIG?.fighterColors || ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"];
 const lobbyEmotes = ["victory", "light", "heavy", "special"];
@@ -416,6 +418,18 @@ function renderLobbyRoster(players) {
   }
 }
 
+function updateLobbyMapName(mapId) {
+  if (mapId === "random") {
+    lobbyMapName.textContent = "ARENA · RANDOM";
+    return;
+  }
+  if (!Maps.isValid(mapId)) {
+    console.error(`Ignoring unsupported arena map "${String(mapId)}"`);
+    return;
+  }
+  lobbyMapName.textContent = `ARENA · ${Maps.get(mapId).name}`;
+}
+
 function updateLobbyStatus(status) {
   const players = status.players || [];
   const bySlot = new Map(players.map((player) => [player.slot, player]));
@@ -625,6 +639,7 @@ socket.on("room:status", (status) => {
   const previousPhase = latestRoomStatus?.phase;
   if (previousPhase !== status.phase) blurActiveControl();
   latestRoomStatus = status;
+  if (status.mapId) updateLobbyMapName(status.mapId);
   if (status.phase !== "fighting") resetSpecialMeterState();
   renderLobbyRoster(status.players);
   updateLobbyStatus(status);
@@ -657,6 +672,7 @@ socket.on("room:status", (status) => {
 socket.on("state:snapshot", (snapshot) => {
   if (!snapshot) return;
   latestSnapshot = snapshot;
+  if (snapshot.mapId) updateLobbyMapName(snapshot.mapId);
   const previousPhase = latestRoomStatus?.phase;
   if (previousPhase !== snapshot.phase) blurActiveControl();
   latestRoomStatus = { ...(latestRoomStatus || {}), phase: snapshot.phase };

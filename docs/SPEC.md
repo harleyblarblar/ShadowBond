@@ -32,7 +32,7 @@ The QR code points to `${PUBLIC_BASE_URL}/controller?room=CODE`. Generate it ser
 - Player name: entered on the controller (max 12 characters, default "Player N" for the assigned slot), remembered in localStorage.
 - Hero: choose one of `HERO_IDS` on the controller before joining. `HERO_INFO` in `shared/constants.js` is the canonical name/tagline map. Choices are cosmetic only, may be duplicated, and never change stats or hitboxes. The selection is remembered with the controller session.
 - Hero taglines: Warden — "Sworn guardian of a fallen citadel."; Veil — "Gone before the blade is seen."; Ember — "Burns bright. Burns everything."; Thorn — "Hunts what the forest forgot."; Grim — "Collects what the others leave behind."
-- Spawn positions are assigned by slot: P1 left ground, P2 upper-left platform, P3 right ground, P4 upper-right platform. Positions and platform dimensions are configured in `shared/config.js`.
+- Spawn positions are assigned by slot from the selected map: P1 left ground, P2 upper-left platform, P3 right ground, P4 upper-right platform. Map geometry and spawns are defined in `shared/maps.js`.
 - Players may join only in the lobby. Once countdown begins, no new players may join; returning players may reclaim their existing slots.
 - Abandoned rooms are cleaned up after a configurable idle timeout.
 
@@ -44,8 +44,9 @@ Client to server:
 
 | Event | Payload | Notes |
 |---|---|---|
-| `host:create` | none | Ack: `{ roomCode, hostToken }` |
-| `host:resume` | `{ roomCode, hostToken }` | Desktop reconnect |
+| `host:create` | `{ mapId? }` | Optional valid map ID or `random`; defaults to `citadel`. Ack: `{ roomCode, hostToken }` |
+| `host:resume` | `{ roomCode, hostToken, mapId? }` | Desktop reconnect; restores the remembered map choice while in the lobby |
+| `host:setMap` | `{ mapId }` | Host-only, lobby-only, rate-limited; accepts a map ID or `random` |
 | `host:start` | none | Host-only; ack succeeds only with at least two joined, connected, READY players |
 | `player:join` | `{ roomCode, name, heroId, sessionToken? }` | `heroId` must be in shared `HERO_IDS`; ack: `{ slot, sessionToken }` or `{ error }` |
 | `player:ready` | `{ ready }` | Used for start and rematch |
@@ -60,8 +61,8 @@ Server to clients:
 
 | Event | Payload |
 |---|---|
-| `room:status` | `{ hostConnected, maxPlayers, phase, platforms, players: [{slot, name, heroId, connected, ready, spawn}], paused }` |
-| `state:snapshot` | `{ tick, phase, timer, round, score, paused, roundResult, suddenDeath, suddenDeathSlots, winnerSlot, draw, fighters: [{slot, heroId, x, y, facing, state, p, attackType, attackProgress, hitbox, hurtbox, hp, meter, alive, grounded, platformId}] }` |
+| `room:status` | `{ hostConnected, maxPlayers, phase, mapId, groundY, platforms, players: [{slot, name, heroId, connected, ready, spawn}], paused }` |
+| `state:snapshot` | `{ tick, phase, timer, round, score, paused, mapId, roundResult, suddenDeath, suddenDeathSlots, winnerSlot, draw, fighters: [{slot, heroId, x, y, facing, state, p, attackType, attackProgress, hitbox, hurtbox, hp, meter, alive, grounded, platformId}] }` |
 | `lobby:emote` | `{ slot, emote }` | Server rebroadcast after validation so the desktop can animate that player's lobby slot |
 | `match:event` | `{ type, ... }` where type is `hit`, `block`, `ko`, `roundEnd`, `matchEnd`, or `suddenDeath` |
 | `error:notice` | `{ code, message }` |
@@ -72,6 +73,8 @@ Clients may include a sequence number for ordering and debugging. The server ign
 The server rejects unsupported emote values with `INVALID_PAYLOAD`, ignores valid emotes outside the lobby phase, and returns `RATE_LIMITED` when a player exceeds the lobby emote limit. Lobby emotes never affect gameplay.
 Snapshots provide the cosmetic hero state and normalized `p` (0..1) for every occupied fighter. Attack `p` spans startup, active, and recovery; hit `p` tracks hitstun; defeat `p` advances for the configured 1.5-second death animation and holds at 1 until the round resets. Attack hitboxes and timing remain server-configured and independent of effects. Internal movement states map to the hero renderer's `idle`, `walk`, `jump`, `crouch`, `block`, `hit`, `light`, `heavy`, `special`, `victory`, and `defeat` states. `attackProgress` remains available for compatibility.
 Round-end snapshots include the round result and updated score. Match-end snapshots include the winner slot or draw flag and final score. Players may READY on their controllers or the authenticated host may request a rematch; either path resets the score and starts a fresh countdown.
+The host may select a map only in the lobby. Valid map IDs and geometry are defined in `shared/maps.js`; the client carousel may also choose `random`, which the server resolves to a concrete map at match start and broadcasts before the countdown.
+Map changes are limited by `networking.mapChangeLimitPerSecond` in `shared/config.js`.
 
 ### Desktop menu and presentation
 
@@ -86,10 +89,12 @@ Round-end snapshots include the round result and updated score. Match-end snapsh
 
 ### Arena and movement
 
-- 2D side view. Logical size 1600 x 900. Ground level and platforms configurable. The renderer scales to any desktop resolution.
-- Four fighters spawn left ground, upper-left platform, right ground, and upper-right platform in P1-P4 order.
-- Arena has a ground floor, two configured upper platforms, and solid side walls. Fighters cannot leave the arena; wall collision clamps the fighter center by at least half the standing hurtbox width, and configured spawn positions must respect the same inset.
-- Platforms are one-way: fighters can jump through them from below, land on top, and drop through by holding down for about 250 ms. Platform geometry and drop-through timing live in `shared/config.js`.
+- 2D side view. Logical size 1600 x 900. `shared/maps.js` defines each map's ground level, one-way platforms, four slot spawns, name, tag, and visual theme. The renderer scales to any desktop resolution.
+- The desktop lobby has a map carousel with a thumbnail, map name/tag, previous/next controls, and a RANDOM choice. The last choice is remembered in localStorage and included in host create/resume. Controllers display the selected map read-only.
+- Available map IDs are `citadel` (Ruined Citadel), `forge` (Ashen Forge), `graveyard` (Hollow Graveyard), `thornwood` (Thornwood Hollow), and `abyss` (Void Spire). Each map's visuals are cosmetic; platforms and spawns used by the renderer match those used by server collision and simulation.
+- Four fighters use the selected map's P1-P4 spawns. Map spawns must place the complete fighter on ground or platform and inside the arena walls.
+- Arena maps have a ground floor, one-way platforms, and solid side walls. Fighters cannot leave the arena; wall collision clamps the fighter center by at least half the standing hurtbox width, and map spawns respect the same inset.
+- Platforms are one-way: fighters can jump through them from below, land on top, and drop through by holding down for the configured duration in `shared/config.js`.
 - Fighters softly push apart but do not block one another. Push behavior is configurable.
 - Fighters face the nearest living enemy.
 - Hero choice is cosmetic: every hero uses the same server-side movement, stats, and hitboxes.

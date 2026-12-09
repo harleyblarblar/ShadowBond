@@ -1,5 +1,6 @@
 const config = require("../shared/config");
 const { PHASES } = require("../shared/constants");
+const Maps = require("../shared/maps");
 const {
   createFighter,
   createGameState,
@@ -53,8 +54,14 @@ class GameManager {
     const joined = room.players.filter(Boolean);
     if (!room.game || room.game.phase !== PHASES.LOBBY || joined.length < 2) return false;
     if (!joined.every((player) => player.connected && player.ready)) return false;
+    if (room.mapId === "random") this.roomManager.setMap(room, Maps.random());
     this.resetMatch(room);
     return true;
+  }
+
+  refreshLobbyFighters(room) {
+    if (!room.game || room.game.phase !== PHASES.LOBBY) return;
+    room.game.fighters = room.players.map((player) => player ? createFighter(player) : null);
   }
 
   resetMatch(room) {

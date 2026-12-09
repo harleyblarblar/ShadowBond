@@ -93,6 +93,7 @@
 
     <div id="lobbyOverlay" class="lobby-overlay" role="dialog" aria-label="Match lobby">
       <div id="lobbyStatus" class="lobby-status" role="status" aria-live="polite"></div>
+      <p id="lobbyMapName" class="lobby-map-name" aria-live="polite"></p>
       <section class="lobby-preview" aria-label="Lobby hero and practice">
         <button id="heroCard" class="lobby-hero-card" type="button" aria-label="Tap your hero or press E to pose" aria-keyshortcuts="E">
           <canvas id="lobbyHeroCanvas" width="470" height="400" aria-hidden="true"></canvas>
@@ -126,6 +127,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/controller-config.js"></script>
+  <script src="/shared/maps.js"></script>
   <script src="/js/heroes.js"></script>
   <script src="/js/heroes-fx.js"></script>
   <script src="/js/controller-keyboard.js"></script>

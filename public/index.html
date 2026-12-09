@@ -132,6 +132,26 @@
         <p class="eyebrow">ROOM CODE</p>
         <strong id="roomCode" class="room-code"></strong>
         <p class="join-url">Scan to join</p>
+        <section id="mapPicker" class="map-picker" aria-label="Select arena map">
+          <div class="map-thumbnail-frame">
+            <canvas id="mapThumbnail" width="320" height="180" aria-label="Map preview"></canvas>
+            <button id="mapPrevious" class="map-arrow map-previous" type="button" aria-label="Previous map">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg>
+            </button>
+            <button id="mapNext" class="map-arrow map-next" type="button" aria-label="Next map">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+            </button>
+          </div>
+          <div class="map-picker-details">
+            <div class="map-picker-copy">
+              <p class="eyebrow">ARENA MAP</p>
+              <h2 id="mapName">Ruined Citadel</h2>
+              <p id="mapTag">Moonlit towers and chained stone.</p>
+            </div>
+            <button id="randomMap" class="secondary-button map-random-button" type="button">RANDOM</button>
+          </div>
+          <p id="mapError" class="error" role="alert"></p>
+        </section>
         <p id="lobbyMessage" class="lobby-message" role="status">Waiting for players to join.</p>
         <button id="startMatch" class="primary-button" type="button" disabled>START MATCH</button>
         <p id="lobbyError" class="error" role="alert"></p>
@@ -173,6 +193,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/game-config.js"></script>
+  <script src="/shared/maps.js"></script>
   <script src="/js/heroes.js"></script>
   <script src="/js/heroes-fx.js"></script>
   <script src="/js/snapshot-buffer.js"></script>

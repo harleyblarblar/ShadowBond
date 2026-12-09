@@ -1,5 +1,6 @@
 (() => {
   const config = window.SHADOWBOUND_GAME_CONFIG;
+  const Maps = window.Maps;
   const colors = config.arena.fighterColors;
   const heroStates = {
     idle: "idle",
@@ -170,16 +171,8 @@
       });
       this.latestSnapshot = null;
       this.heroAnimations = Array.from({ length: config.room.maxPlayers }, () => ({}));
-      this.arenaBackground = {
-        w: config.arena.width,
-        h: config.arena.height,
-        groundY: config.arena.groundY,
-        platforms: config.arena.platforms.map((platform) => ({
-          x: platform.x,
-          y: platform.y,
-          w: platform.width
-        }))
-      };
+      this.mapId = null;
+      this.setMapId("citadel");
       this.hudCards = [];
       this.presentationSettings = { ...config.presentation.defaults };
       this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -189,6 +182,28 @@
       this.buildHud();
       this.render = this.render.bind(this);
       requestAnimationFrame(this.render);
+    }
+
+    setMapId(mapId) {
+      let selectedMapId = mapId;
+      if (selectedMapId !== "random" && !Maps.isValid(selectedMapId)) {
+        console.error(`Ignoring unsupported arena map "${String(selectedMapId)}"`);
+        selectedMapId = "citadel";
+      }
+      if (selectedMapId === this.mapId) return;
+      const map = Maps.get(selectedMapId === "random" ? "citadel" : selectedMapId);
+      this.mapId = selectedMapId;
+      this.arenaBackground = {
+        w: config.arena.width,
+        h: config.arena.height,
+        groundY: map.groundY,
+        platforms: map.platforms.map((platform) => ({
+          x: platform.x,
+          y: platform.y,
+          w: platform.width
+        })),
+        theme: map.theme
+      };
     }
 
     buildHud() {
@@ -296,6 +311,7 @@
     }
 
     setSnapshot(snapshot) {
+      if (snapshot.mapId) this.setMapId(snapshot.mapId);
       const receivedAt = performance.now();
       const reset = this.snapshotBuffer.push(snapshot, receivedAt);
       if (reset) {

@@ -1,16 +1,26 @@
 const crypto = require("crypto");
 const config = require("../shared/config");
+const Maps = require("../shared/maps");
+
+function spawnFor(mapId, slotIndex) {
+  const map = Maps.get(mapId === "random" ? "citadel" : mapId);
+  const spawn = { ...map.spawns[slotIndex] };
+  const halfWidth = config.game.standingHurtbox.width / 2;
+  spawn.x = Math.min(config.arena.width - halfWidth, Math.max(halfWidth, spawn.x));
+  return spawn;
+}
 
 class RoomManager {
   constructor() {
     this.rooms = new Map();
   }
 
-  createRoom(hostSocketId) {
+  createRoom(hostSocketId, mapId = "citadel") {
     const roomCode = this.generateUniqueCode();
     const hostToken = crypto.randomBytes(24).toString("base64url");
     const room = {
       code: roomCode,
+      mapId,
       hostToken,
       hostSocketId,
       hostConnected: true,
@@ -55,6 +65,14 @@ class RoomManager {
     }, config.room.idleTimeoutMs);
   }
 
+  setMap(room, mapId) {
+    room.mapId = mapId;
+    for (const player of room.players) {
+      if (player) player.spawn = spawnFor(mapId, player.slot - 1);
+    }
+    this.touch(room);
+  }
+
   joinPlayer(roomCode, name, heroId, sessionToken, socketId) {
     const room = this.getRoom(roomCode);
     if (!room) return { error: "ROOM_NOT_FOUND" };
@@ -96,9 +114,7 @@ class RoomManager {
     const slotIndex = room.players.findIndex((player) => player === null);
     if (slotIndex < 0) return { error: "ROOM_FULL" };
 
-    const spawn = { ...config.arena.playerSpawns[slotIndex] };
-    const halfWidth = config.game.standingHurtbox.width / 2;
-    spawn.x = Math.min(config.arena.width - halfWidth, Math.max(halfWidth, spawn.x));
+    const spawn = spawnFor(room.mapId, slotIndex);
     const token = crypto.randomBytes(24).toString("base64url");
     room.players[slotIndex] = {
       slot: slotIndex + 1,
@@ -197,11 +213,14 @@ class RoomManager {
   }
 
   status(room) {
+    const map = Maps.get(room.mapId === "random" ? "citadel" : room.mapId);
     return {
       hostConnected: room.hostConnected,
       maxPlayers: config.room.maxPlayers,
       phase: room.game ? room.game.phase : "lobby",
-      platforms: config.arena.platforms,
+      mapId: room.mapId,
+      groundY: map.groundY,
+      platforms: map.platforms,
       players: room.players
         .filter(Boolean)
         .map((player) => ({

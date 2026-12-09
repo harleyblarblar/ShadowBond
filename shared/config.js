@@ -19,18 +19,6 @@ const config = {
   arena: {
     width: 1600,
     height: 900,
-    groundY: 780,
-    platforms: [
-      { id: "upper-left", x: 250, y: 600, width: 360, height: 24 },
-      { id: "upper-right", x: 990, y: 600, width: 360, height: 24 }
-    ],
-    playerSpawns: [
-      { x: 180, y: 780, platformId: null },
-      { x: 430, y: 600, platformId: "upper-left" },
-      { x: 1420, y: 780, platformId: null },
-      { x: 1170, y: 600, platformId: "upper-right" }
-    ],
-    groundHeight: 120,
     fighterColors: ["#57a7ff", "#ff6b78", "#78daa5", "#e7bb67"]
   },
   lobby: {
@@ -124,6 +112,7 @@ const config = {
     pingRateLimitPerMinute: 30,
     roomCreateLimitPerMinute: 5,
     joinLimitPerMinute: 10,
+    mapChangeLimitPerSecond: 4,
     maxHttpBufferSize: 1024
   },
   controller: {

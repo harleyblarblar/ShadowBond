@@ -5,6 +5,7 @@ const { Server } = require("socket.io");
 const QRCode = require("qrcode");
 const config = require("../shared/config");
 const { HERO_IDS, HERO_INFO } = require("../shared/constants");
+const Maps = require("../shared/maps");
 const RoomManager = require("./rooms");
 const GameManager = require("./gameManager");
 const setupSocket = require("./socket");
@@ -30,6 +31,11 @@ function createServer() {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "1kb" }));
   app.use(express.static(path.join(__dirname, "..", "public")));
+
+  app.get("/shared/maps.js", (req, res) => {
+    res.type("application/javascript");
+    res.sendFile(path.join(__dirname, "..", "shared", "maps.js"));
+  });
 
   app.get("/js/controller-config.js", (req, res) => {
     res.type("application/javascript");
@@ -59,7 +65,8 @@ function createServer() {
       },
       lobby: config.lobby,
       presentation: config.presentation,
-      heroInfo: HERO_INFO
+      heroInfo: HERO_INFO,
+      mapIds: Maps.ids
     })};`);
   });
 

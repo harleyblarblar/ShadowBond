@@ -32,11 +32,23 @@ const matchResultScore = document.querySelector("#matchResultScore");
 const matchResultError = document.querySelector("#matchResultError");
 const hostRematch = document.querySelector("#hostRematch");
 const arenaRenderer = window.shadowBoundArena;
+const Maps = window.Maps;
 const gameConfig = window.SHADOWBOUND_GAME_CONFIG;
 const presentationConfig = gameConfig.presentation;
+const mapThumbnail = document.querySelector("#mapThumbnail");
+const mapThumbnailContext = mapThumbnail.getContext("2d");
+const mapName = document.querySelector("#mapName");
+const mapTag = document.querySelector("#mapTag");
+const mapError = document.querySelector("#mapError");
+const mapPrevious = document.querySelector("#mapPrevious");
+const mapNext = document.querySelector("#mapNext");
+const randomMapButton = document.querySelector("#randomMap");
 
 const hostSessionKey = "shadowbound-host";
+const mapChoiceKey = "shadowbound-map-id";
+const mapChoices = [...Maps.ids, "random"];
 let latestRoomStatus = null;
+let selectedMapId = loadMapChoice();
 let startPending = false;
 let rematchPending = false;
 let pingInterval = null;
@@ -53,6 +65,90 @@ const menuParticles = Array.from({ length: 24 }, (_, index) => ({
   speed: 5 + (index % 5) * 2,
   radius: 1 + (index % 3) * 0.6
 }));
+
+function validMapChoice(mapId) {
+  return mapId === "random" || Maps.isValid(mapId);
+}
+
+function loadMapChoice() {
+  try {
+    const savedMapId = localStorage.getItem(mapChoiceKey);
+    return validMapChoice(savedMapId) ? savedMapId : "citadel";
+  } catch {
+    mapError.textContent = "The saved map choice could not be read.";
+    return "citadel";
+  }
+}
+
+function saveMapChoice() {
+  try {
+    localStorage.setItem(mapChoiceKey, selectedMapId);
+    return true;
+  } catch {
+    mapError.textContent = "The map choice could not be saved in this browser.";
+    return false;
+  }
+}
+
+function renderMapPicker() {
+  const map = Maps.get(selectedMapId === "random" ? "citadel" : selectedMapId);
+  mapName.textContent = selectedMapId === "random" ? "Random arena" : map.name;
+  mapTag.textContent = selectedMapId === "random"
+    ? "The server chooses the battlefield when the match starts."
+    : map.tag;
+  randomMapButton.setAttribute("aria-pressed", String(selectedMapId === "random"));
+  const disabled = Boolean(latestRoomStatus && latestRoomStatus.phase !== "lobby");
+  mapPrevious.disabled = disabled;
+  mapNext.disabled = disabled;
+  randomMapButton.disabled = disabled;
+  mapThumbnailContext.clearRect(0, 0, mapThumbnail.width, mapThumbnail.height);
+  mapThumbnailContext.save();
+  mapThumbnailContext.scale(mapThumbnail.width / 1600, mapThumbnail.height / 900);
+  const arena = {
+    w: 1600,
+    h: 900,
+    groundY: map.groundY,
+    platforms: map.platforms.map((platform) => ({
+      x: platform.x,
+      y: platform.y,
+      w: platform.width
+    })),
+    theme: map.theme,
+    t: 0
+  };
+  window.Arena.draw(mapThumbnailContext, arena);
+  window.Arena.vignette(mapThumbnailContext, arena);
+  mapThumbnailContext.restore();
+}
+
+function selectMap(mapId) {
+  if (!validMapChoice(mapId) || mapId === selectedMapId) return;
+  const previousMapId = latestRoomStatus?.mapId || selectedMapId;
+  selectedMapId = mapId;
+  mapError.textContent = "";
+  saveMapChoice();
+  renderMapPicker();
+  if (!latestRoomStatus || latestRoomStatus.phase !== "lobby") return;
+  socket.emit("host:setMap", { mapId }, (response) => {
+    if (response?.error) {
+      mapError.textContent = response.error.message || response.error.code || "Could not change map.";
+      selectedMapId = previousMapId;
+      saveMapChoice();
+      renderMapPicker();
+      return;
+    }
+    if (response?.mapId) selectedMapId = response.mapId;
+    mapError.textContent = "";
+    saveMapChoice();
+    renderMapPicker();
+  });
+}
+
+function stepMapChoice(direction) {
+  const currentIndex = mapChoices.indexOf(selectedMapId);
+  const nextIndex = (currentIndex + direction + mapChoices.length) % mapChoices.length;
+  selectMap(mapChoices[nextIndex]);
+}
 
 function loadPreferences() {
   const defaults = presentationConfig.defaults;
@@ -221,7 +317,7 @@ function restoreHost() {
   try {
     const saved = JSON.parse(localStorage.getItem(hostSessionKey));
     if (!saved || !saved.roomCode || !saved.hostToken) return;
-    socket.emit("host:resume", saved, (response) => {
+    socket.emit("host:resume", { ...saved, mapId: selectedMapId }, (response) => {
       if (response && response.ok) showRoom(saved.roomCode);
     });
   } catch {
@@ -236,6 +332,7 @@ function showRoom(code) {
   arenaRoomCode.textContent = code;
   roomQr.src = `/room/${encodeURIComponent(code)}/qr.png?cache=${Date.now()}`;
   document.title = `ShadowBound - Room ${code}`;
+  renderMapPicker();
 }
 
 playButton.addEventListener("click", () => showMenuView(playScreen));
@@ -244,6 +341,10 @@ document.querySelector("#settingsButton").addEventListener("click", () => showMe
 document.querySelector("#backFromPlay").addEventListener("click", () => showMenuView(menuHome));
 document.querySelector("#backFromHowToPlay").addEventListener("click", () => showMenuView(menuHome));
 document.querySelector("#backFromSettings").addEventListener("click", () => showMenuView(menuHome));
+mapPrevious.addEventListener("click", () => stepMapChoice(-1));
+mapNext.addEventListener("click", () => stepMapChoice(1));
+randomMapButton.addEventListener("click", () => selectMap("random"));
+
 openJoinRoom.addEventListener("click", () => {
   joinRoomForm.hidden = false;
   openJoinRoom.setAttribute("aria-expanded", "true");
@@ -299,7 +400,7 @@ document.addEventListener("keydown", () => {
 createButton.addEventListener("click", () => {
   createButton.disabled = true;
   hostError.textContent = "";
-  socket.emit("host:create", (response) => {
+  socket.emit("host:create", { mapId: selectedMapId }, (response) => {
     createButton.disabled = false;
     if (!response || response.error) {
       hostError.textContent = response?.error?.message || "Could not create room";
@@ -307,7 +408,8 @@ createButton.addEventListener("click", () => {
     }
     localStorage.setItem(hostSessionKey, JSON.stringify({
       roomCode: response.roomCode,
-      hostToken: response.hostToken
+      hostToken: response.hostToken,
+      mapId: selectedMapId
     }));
     showRoom(response.roomCode);
   });
@@ -384,6 +486,14 @@ function updateMatchResult(snapshot) {
 
 socket.on("room:status", (status) => {
   latestRoomStatus = status;
+  if (status.mapId) {
+    arenaRenderer.setMapId(status.mapId);
+    if (status.phase === "lobby") {
+      selectedMapId = status.mapId;
+      saveMapChoice();
+      renderMapPicker();
+    }
+  }
   arenaRenderer.setPlayers(status.players);
   window.shadowBoundLobby.setPlayers(status.players);
   updateStartControl(status);
@@ -407,6 +517,7 @@ socket.on("lobby:emote", (payload) => {
 
 socket.on("state:snapshot", (snapshot) => {
   arenaRenderer.setSnapshot(snapshot);
+  if (snapshot.mapId) arenaRenderer.setMapId(snapshot.mapId);
   updateMatchResult(snapshot);
   if (snapshot.phase === "countdown") {
     lobbyMessage.textContent = `FIGHT BEGINS IN ${Math.ceil(snapshot.timer)}`;

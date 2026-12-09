@@ -1,5 +1,10 @@
 const config = require("../shared/config");
 const { ERROR_CODES, HERO_IDS } = require("../shared/constants");
+const Maps = require("../shared/maps");
+
+function isValidMapChoice(mapId) {
+  return mapId === "random" || Maps.isValid(mapId);
+}
 
 function createWindowLimiter(windowMs, limit) {
   const timestamps = [];
@@ -30,6 +35,7 @@ function setupSocket(io, roomManager, gameManager) {
     socket.data.ip = ip;
     socket.data.createLimiter = createWindowLimiter(60 * 1000, config.networking.roomCreateLimitPerMinute);
     socket.data.joinLimiter = createWindowLimiter(60 * 1000, config.networking.joinLimitPerMinute);
+    socket.data.mapLimiter = createWindowLimiter(1000, config.networking.mapChangeLimitPerSecond);
     socket.data.inputLimiter = createWindowLimiter(1000, config.networking.inputRateLimitPerSecond);
     socket.data.actionLimiter = createWindowLimiter(1000, config.networking.actionRateLimitPerSecond);
     socket.data.pingLimiter = createWindowLimiter(60 * 1000, config.networking.pingRateLimitPerMinute);
@@ -48,14 +54,26 @@ function setupSocket(io, roomManager, gameManager) {
       ack({ ok: true });
     });
 
-    socket.on("host:create", (ack) => {
+    socket.on("host:create", (...args) => {
+      const ack = args.pop();
       if (typeof ack !== "function") return;
+      const payload = args[0] === undefined ? {} : args[0];
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)
+        || Object.keys(payload).some((key) => key !== "mapId")) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid room creation payload" } });
+        return;
+      }
+      const mapId = payload.mapId === undefined ? "citadel" : payload.mapId;
+      if (!isValidMapChoice(mapId)) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid map selection" } });
+        return;
+      }
       if (!socket.data.createLimiter()) {
         ack({ error: { code: ERROR_CODES.RATE_LIMITED, message: "Too many room creation attempts" } });
         return;
       }
       try {
-        const room = roomManager.createRoom(socket.id);
+        const room = roomManager.createRoom(socket.id, mapId);
         gameManager.initializeRoom(room);
         socket.join(room.code);
         socket.data.hostRoomCode = room.code;
@@ -71,17 +89,61 @@ function setupSocket(io, roomManager, gameManager) {
         if (typeof ack === "function") ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid resume payload" } });
         return;
       }
+      const hasMapId = Object.prototype.hasOwnProperty.call(payload, "mapId");
+      if (hasMapId && !isValidMapChoice(payload.mapId)) {
+        if (typeof ack === "function") {
+          ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid map selection" } });
+        }
+        return;
+      }
       const ok = roomManager.resumeHost(payload.roomCode, payload.hostToken, socket.id);
       if (!ok) {
         if (typeof ack === "function") ack({ error: { code: ERROR_CODES.INVALID_SESSION, message: "Invalid host session" } });
         return;
       }
       const room = roomManager.getRoom(payload.roomCode);
+      if (hasMapId && room.game?.phase === "lobby") {
+        roomManager.setMap(room, payload.mapId);
+        gameManager.refreshLobbyFighters(room);
+      }
       socket.join(room.code);
       socket.data.hostRoomCode = room.code;
       if (typeof ack === "function") ack({ ok: true });
       io.to(room.code).emit("room:status", roomManager.status(room));
       gameManager.emitSnapshot(room, socket);
+    });
+
+    socket.on("host:setMap", (payload, ack) => {
+      if (typeof ack !== "function") return;
+      if (!validPayload(payload || {}, ["mapId"]) || Array.isArray(payload)
+        || typeof payload.mapId !== "string") {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "mapId is required" } });
+        return;
+      }
+      const room = socket.data.hostRoomCode
+        ? roomManager.getRoom(socket.data.hostRoomCode)
+        : null;
+      if (!room || room.hostSocketId !== socket.id || !room.hostConnected) {
+        ack({ error: { code: ERROR_CODES.INVALID_SESSION, message: "Invalid host session" } });
+        return;
+      }
+      if (!room.game || room.game.phase !== "lobby") {
+        ack({ error: { code: ERROR_CODES.MATCH_IN_PROGRESS, message: "Maps can only be changed in the lobby" } });
+        return;
+      }
+      if (!isValidMapChoice(payload.mapId)) {
+        ack({ error: { code: ERROR_CODES.INVALID_PAYLOAD, message: "Invalid map selection" } });
+        return;
+      }
+      if (!socket.data.mapLimiter()) {
+        ack({ error: { code: ERROR_CODES.RATE_LIMITED, message: "Map change rate limit exceeded" } });
+        return;
+      }
+      roomManager.setMap(room, payload.mapId);
+      gameManager.refreshLobbyFighters(room);
+      ack({ ok: true, mapId: room.mapId });
+      io.to(room.code).emit("room:status", roomManager.status(room));
+      gameManager.emitSnapshot(room);
     });
 
     socket.on("host:start", (ack) => {

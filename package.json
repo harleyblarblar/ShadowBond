@@ -7,11 +7,12 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node server/index.js",
-    "test": "node tests/combat.test.js && node tests/controller-keyboard.test.js && node tests/snapshot-buffer.test.js && node tests/multiplayer-bots.js",
+    "test": "node tests/combat.test.js && node tests/controller-keyboard.test.js && node tests/snapshot-buffer.test.js && node tests/multiplayer-bots.js && node tests/maps.test.js",
     "test:browser": "node tests/controller-keyboard.playwright.js",
     "test:browser:lobby": "node tests/controller-lobby-layout.playwright.js",
     "test:browser:meter": "node tests/meter-hud.playwright.js",
-    "test:browser:rendering": "node tests/arena-renderer-animation.playwright.js"
+    "test:browser:rendering": "node tests/arena-renderer-animation.playwright.js",
+    "test:browser:maps": "node tests/maps.playwright.js"
   },
   "engines": {
     "node": ">=18"
