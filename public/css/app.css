@@ -595,7 +595,7 @@ button { cursor: pointer; }
   left: 0;
   top: 42px;
   bottom: 0;
-  width: 50%;
+  width: 28%;
   touch-action: none;
 }
 .joystick-hint {
@@ -683,11 +683,25 @@ button { cursor: pointer; }
 .special-button { right: 0; top: 0; }
 .special-button {
   padding: 5px;
-  font-size: clamp(7px, 0.9vw, 9px);
   line-height: 1.05;
-  overflow-wrap: anywhere;
 }
-.action-label { max-width: 100%; }
+.action-label {
+  max-width: 100%;
+  font-size: clamp(9px, 1.3vw, 12px);
+  line-height: 1;
+  white-space: nowrap;
+}
+.special-detail {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  color: #c9c4ff;
+  font-size: clamp(9px, 1.15vw, 10px);
+  font-weight: 750;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .keyboard-hint {
   display: none;
   color: #d3cff5;
@@ -741,10 +755,10 @@ button { cursor: pointer; }
   z-index: 2;
   top: max(44px, calc(env(safe-area-inset-top) + 44px));
   left: 50%;
-  width: min(38vw, 440px);
+  width: min(44vw, 440px);
   transform: translateX(-50%);
   color: #d8dbea;
-  font-size: clamp(10px, 1.4vw, 13px);
+  font-size: clamp(11px, 1.4vw, 13px);
   font-weight: 750;
   line-height: 1.2;
   text-align: center;
@@ -753,16 +767,16 @@ button { cursor: pointer; }
 .lobby-preview {
   position: absolute;
   left: 50%;
-  top: max(60px, calc(env(safe-area-inset-top) + 60px));
+  top: max(58px, calc(env(safe-area-inset-top) + 58px));
   right: auto;
-  bottom: max(56px, calc(env(safe-area-inset-bottom) + 56px));
+  bottom: max(6px, calc(env(safe-area-inset-bottom) + 6px));
   transform: translateX(-50%);
-  width: min(38vw, 440px);
+  width: min(44vw, 440px);
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 56px;
-  gap: 6px;
+  grid-template-rows: minmax(0, 1fr) 56px 64px;
+  gap: 4px;
   overflow: hidden;
-  padding: 6px;
+  padding: 4px;
   border: 1px solid rgba(139, 121, 255, 0.62);
   border-radius: 12px;
   background: rgba(12, 15, 24, 0.94);
@@ -770,14 +784,10 @@ button { cursor: pointer; }
   pointer-events: auto;
 }
 .lobby-hero-card {
-  width: 100%;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
-  justify-items: center;
-  align-items: center;
-  gap: 2px;
-  min-height: 0;
   position: relative;
+  display: block;
+  width: 100%;
+  min-height: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -794,47 +804,69 @@ button { cursor: pointer; }
   width: 100%;
   height: 100%;
   min-height: 0;
-  object-fit: contain;
+  object-fit: fill;
 }
 .lobby-player-name {
-  max-width: 100%;
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 5px;
+  max-width: 44%;
   overflow: hidden;
   font-size: clamp(11px, 1.5vw, 15px);
   font-weight: 700;
   letter-spacing: 0.03em;
   text-overflow: ellipsis;
   white-space: pre-wrap;
+  text-align: left;
+  text-shadow: 0 1px 5px #090b12;
 }
 .lobby-hero-name {
-  font-size: clamp(20px, 3vw, 30px);
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: 5px;
+  max-width: 48%;
+  overflow: hidden;
+  font-size: clamp(14px, 2.4vw, 22px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.07em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lobby-hero-tagline {
+  position: absolute;
+  z-index: 1;
+  top: 23px;
+  right: 5px;
   display: -webkit-box;
-  max-width: 34ch;
+  max-width: 48%;
   overflow: hidden;
   color: #c5c8d6;
-  font-size: clamp(10px, 1.4vw, 13px);
+  font-size: clamp(11px, 1.4vw, 13px);
   line-height: 1.25;
   text-align: center;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 .lobby-pose-hint {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
   color: #c0b8ff;
-  font-size: clamp(9px, 1.2vw, 11px);
+  font-size: clamp(11px, 1.2vw, 12px);
   font-weight: 850;
   letter-spacing: 0.04em;
 }
 .practice-hint {
   position: absolute;
-  top: 4px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 30px;
+  left: 5px;
   color: rgba(244, 244, 250, 0.66);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -848,7 +880,7 @@ button { cursor: pointer; }
 .lobby-feedback {
   position: absolute;
   z-index: 3;
-  bottom: 62px;
+  bottom: 108px;
   left: 50%;
   width: calc(100% - 16px);
   transform: translateX(-50%);
@@ -858,50 +890,60 @@ button { cursor: pointer; }
   text-align: center;
 }
 .lobby-roster {
-  position: absolute;
+  position: relative;
   z-index: 2;
-  left: max(16px, calc(env(safe-area-inset-left) + 16px));
-  right: max(16px, calc(env(safe-area-inset-right) + 16px));
-  bottom: max(6px, calc(env(safe-area-inset-bottom) + 6px));
-  height: 44px;
+  width: 100%;
+  min-width: 0;
+  height: 64px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(3px, 0.8vw, 8px);
+  gap: 3px;
 }
 .lobby-roster-player {
   min-width: 0;
   display: grid;
-  grid-template-columns: auto 28px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 52px 10px;
   align-items: center;
+  justify-items: center;
   justify-content: center;
-  gap: clamp(2px, 0.5vw, 6px);
-  padding: 2px clamp(2px, 0.7vw, 8px);
+  gap: 0;
+  padding: 1px;
   border: 1px solid rgba(139, 121, 255, 0.22);
   border-radius: 8px;
   background: rgba(17, 21, 33, 0.88);
   color: var(--muted);
 }
 .lobby-roster-player canvas {
-  width: 26px;
-  height: 36px;
+  width: 52px;
+  height: 52px;
 }
 .lobby-roster-number {
   color: var(--text);
-  font-size: 11px;
+  font-size: clamp(8px, 0.9vw, 9px);
   font-weight: 900;
+}
+.lobby-roster-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
 }
 .lobby-roster-player small {
   max-width: 100%;
   overflow: hidden;
   color: #b7c8ff;
-  font-size: clamp(8px, 1.05vw, 10px);
+  font-size: clamp(9px, 1vw, 10px);
   font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .lobby-roster-empty-icon {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   border: 1px dashed #596078;
@@ -998,8 +1040,8 @@ button { cursor: pointer; }
 
 @media (orientation: landscape) and (max-height: 400px) {
   .lobby-preview {
-    top: max(58px, calc(env(safe-area-inset-top) + 58px));
-    bottom: max(52px, calc(env(safe-area-inset-bottom) + 52px));
+    top: max(54px, calc(env(safe-area-inset-top) + 54px));
+    bottom: max(4px, calc(env(safe-area-inset-bottom) + 4px));
   }
   .lobby-status { top: max(42px, calc(env(safe-area-inset-top) + 42px)); }
 }

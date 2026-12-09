@@ -18,7 +18,8 @@ const lobbyStatusLine = document.querySelector("#lobbyStatus");
 const lobbyOverlay = document.querySelector("#lobbyOverlay");
 const readyButton = document.querySelector("#readyButton");
 const heroCard = document.querySelector("#heroCard");
-const lobbyHeroContext = document.querySelector("#lobbyHeroCanvas").getContext("2d");
+const lobbyHeroCanvas = document.querySelector("#lobbyHeroCanvas");
+const lobbyHeroContext = lobbyHeroCanvas.getContext("2d");
 const lobbyPoseHint = document.querySelector("#lobbyPoseHint");
 const practiceHint = document.querySelector("#practiceHint");
 const lobbyFeedback = document.querySelector("#lobbyFeedback");
@@ -29,6 +30,7 @@ const rematchScore = document.querySelector("#rematchScore");
 const rematchStatus = document.querySelector("#rematchStatus");
 const rematchReadyButton = document.querySelector("#rematchReadyButton");
 const specialButton = document.querySelector(".special-button");
+const specialActionName = document.querySelector("#specialActionName");
 const readyButtonLabel = document.querySelector("#readyButtonLabel");
 const leftZone = document.querySelector("#leftZone");
 const joystick = document.querySelector("#joystick");
@@ -170,7 +172,7 @@ function updateLobbyIdentity() {
 
 function updateSpecialActionLabel(heroId) {
   const specialName = window.Heroes.info(heroId).special;
-  specialButton.querySelector(".action-label").textContent = specialName;
+  specialActionName.textContent = specialName;
   specialButton.setAttribute("aria-label", `Special: ${specialName}`);
 }
 
@@ -290,14 +292,14 @@ function renderLobbyRoster(players) {
     let icon;
     if (player) {
       icon = document.createElement("canvas");
-      icon.width = 64;
-      icon.height = 64;
+      icon.width = 128;
+      icon.height = 128;
       icon.setAttribute("aria-hidden", "true");
       const context = icon.getContext("2d");
-      context.scale(0.25, 0.25);
+      context.scale(0.4, 0.4);
       window.Heroes.draw(context, player.heroId, {
-        x: 128,
-        y: 240,
+        x: 160,
+        y: 300,
         facing: 1,
         state: "idle",
         t: 0,
@@ -313,7 +315,10 @@ function renderLobbyRoster(players) {
     const status = document.createElement("small");
     status.textContent = !player ? "Empty" : player.connected && player.ready ? "Ready" : "Waiting";
     item.setAttribute("aria-label", `P${slot}: ${status.textContent}`);
-    item.append(number, icon, status);
+    const meta = document.createElement("span");
+    meta.className = "lobby-roster-meta";
+    meta.append(number, status);
+    item.append(icon, meta);
     lobbyRoster.append(item);
   }
 }
@@ -323,7 +328,14 @@ function updateLobbyStatus(status) {
   const bySlot = new Map(players.map((player) => [player.slot, player]));
   const allReady = players.length >= 2
     && players.every((player) => player.connected && player.ready);
-  if (status.phase === "countdown" || allReady) {
+  if (status.phase === "countdown") {
+    const seconds = latestSnapshot?.phase === "countdown" && Number.isFinite(latestSnapshot.timer)
+      ? Math.max(1, Math.ceil(latestSnapshot.timer))
+      : 3;
+    lobbyStatusLine.textContent = `Starting in ${seconds}`;
+    return;
+  }
+  if (allReady) {
     lobbyStatusLine.textContent = "Starting soon";
     return;
   }
@@ -426,6 +438,7 @@ function handleJoinResponse(request, allowExpiredTokenRetry, transportError, res
     blurActiveControl();
     joinScreen.hidden = true;
     controlPanel.hidden = false;
+    resizeLobbyHeroCanvas();
     blurActiveControl();
     identity.textContent = `P${joinedSlot}`;
     identity.style.color = fighterColors[joinedSlot - 1];
@@ -521,7 +534,8 @@ socket.on("room:status", (status) => {
   latestRoomStatus = status;
   renderLobbyRoster(status.players);
   updateLobbyStatus(status);
-  if (status.phase !== "lobby") {
+  const lobbyVisible = status.phase === "lobby" || status.phase === "countdown";
+  if (!lobbyVisible) {
     if (previousPhase === "lobby") clearAllInputs();
     lobbyOverlay.hidden = true;
   } else {
@@ -529,7 +543,7 @@ socket.on("room:status", (status) => {
   }
   rematchOverlay.hidden = status.phase !== "matchEnd";
   if (status.phase === "matchEnd") updateRematchStatus(status);
-  controlPanel.classList.toggle("is-lobby", status.phase === "lobby");
+  controlPanel.classList.toggle("is-lobby", lobbyVisible);
   controlPanel.classList.toggle("is-match", status.phase === "fighting");
   const player = status.players.find((item) => item.slot === joinedSlot);
   if (player) {
@@ -553,18 +567,26 @@ socket.on("state:snapshot", (snapshot) => {
   if (previousPhase !== snapshot.phase) blurActiveControl();
   latestRoomStatus = { ...(latestRoomStatus || {}), phase: snapshot.phase };
   if (previousPhase === "lobby" && snapshot.phase !== "lobby") clearAllInputs();
-  controlPanel.classList.toggle("is-lobby", snapshot.phase === "lobby");
+  const lobbyVisible = snapshot.phase === "lobby" || snapshot.phase === "countdown";
+  controlPanel.classList.toggle("is-lobby", lobbyVisible);
   controlPanel.classList.toggle("is-match", snapshot.phase === "fighting");
   rematchOverlay.hidden = snapshot.phase !== "matchEnd";
   if (snapshot.phase === "matchEnd" && latestRoomStatus?.players) {
     updateRematchStatus(latestRoomStatus);
+  }
+  if (snapshot.phase === "countdown") {
+    lobbyOverlay.hidden = false;
+    lobbyStatusLine.textContent = `Starting in ${Math.max(1, Math.ceil(snapshot.timer))}`;
+  } else if (snapshot.phase !== "lobby") {
+    lobbyOverlay.hidden = true;
+  } else {
+    lobbyOverlay.hidden = false;
   }
   if (!snapshot.fighters || !joinedSlot) return;
   const fighter = snapshot.fighters[joinedSlot - 1];
   if (!fighter) return;
   healthText.textContent = `HP ${fighter.hp}`;
   meterText.textContent = `METER ${fighter.meter}`;
-  if (snapshot.phase && snapshot.phase !== "lobby") lobbyOverlay.hidden = true;
   renderKeyboardDebug();
 });
 
@@ -608,6 +630,11 @@ function practiceHeroState(now) {
 
 function renderPracticeHero(now) {
   if (!document.hidden && joinedSlot && latestRoomStatus?.phase === "lobby") {
+    const { width, height } = lobbyHeroCanvas.getBoundingClientRect();
+    if (width <= 0 || height <= 0) {
+      requestAnimationFrame(renderPracticeHero);
+      return;
+    }
     const state = practiceHeroState(now);
     const progress = practiceState
       ? Math.max(0, Math.min(1, 1 - (practiceStateUntil - now) / Math.max(1, practiceDurationMs)))
@@ -615,11 +642,13 @@ function renderPracticeHero(now) {
     if (lobbyPoseHintUntil && now >= lobbyPoseHintUntil) {
       resetLobbyPoseHint();
     }
-    lobbyHeroContext.clearRect(0, 0, 470, 400);
-    drawLobbyAtmosphere(lobbyHeroContext, now);
+    lobbyHeroContext.clearRect(0, 0, width, height);
+    drawLobbyAtmosphere(lobbyHeroContext, now, width, height);
     lobbyHeroContext.save();
-    lobbyHeroContext.translate(235, 352);
-    lobbyHeroContext.scale(0.87, 0.87);
+    const feetY = height * 0.88;
+    const scale = Math.min(height / 360, Math.max(0, (feetY - 8) / 390));
+    lobbyHeroContext.translate(width / 2, feetY);
+    lobbyHeroContext.scale(scale, scale);
     window.Heroes.draw(lobbyHeroContext, selectedHeroId, {
       x: 0,
       y: 0,
@@ -635,33 +664,51 @@ function renderPracticeHero(now) {
 }
 requestAnimationFrame(renderPracticeHero);
 
-function drawLobbyAtmosphere(context, now) {
+function drawLobbyAtmosphere(context, now, width, height) {
   const accent = window.Heroes.info(selectedHeroId).accent;
   const time = prefersReducedMotion.matches ? 0 : now / 1000;
-  const glow = context.createRadialGradient(235, 194, 8, 235, 194, 194);
+  const glow = context.createRadialGradient(width / 2, height * 0.48, 4, width / 2, height * 0.48, height * 0.48);
   glow.addColorStop(0, `${accent}30`);
   glow.addColorStop(1, `${accent}00`);
   context.fillStyle = glow;
-  context.fillRect(0, 0, 470, 400);
+  context.fillRect(0, 0, width, height);
 
   context.fillStyle = accent;
   for (const particle of lobbyParticles) {
-    const x = ((particle.x - 10 + time * particle.speed) % 450) + 10;
-    const y = particle.y + (prefersReducedMotion.matches ? 0 : Math.sin(time + particle.phase) * 4);
+    const x = ((particle.x - 10 + time * particle.speed) % 450 + 450) % 450 / 450 * width;
+    const y = particle.y / 400 * height
+      + (prefersReducedMotion.matches ? 0 : Math.sin(time + particle.phase) * 4 * height / 400);
     context.globalAlpha = 0.16;
     context.beginPath();
-    context.arc(x, y, particle.radius, 0, Math.PI * 2);
+    context.arc(x, y, particle.radius * height / 400, 0, Math.PI * 2);
     context.fill();
   }
   context.globalAlpha = 0.42;
   context.strokeStyle = fighterColors[joinedSlot - 1];
-  context.lineWidth = 1.5;
+  context.lineWidth = Math.max(1, 1.5 * height / 400);
   context.beginPath();
-  context.moveTo(24, 352);
-  context.lineTo(446, 352);
+  context.moveTo(width * 0.05, height * 0.88);
+  context.lineTo(width * 0.95, height * 0.88);
   context.stroke();
   context.globalAlpha = 1;
 }
+
+function resizeLobbyHeroCanvas() {
+  const { width, height } = lobbyHeroCanvas.getBoundingClientRect();
+  if (width <= 0 || height <= 0) return;
+  const pixelRatio = window.devicePixelRatio || 1;
+  const pixelWidth = Math.round(width * pixelRatio);
+  const pixelHeight = Math.round(height * pixelRatio);
+  if (lobbyHeroCanvas.width === pixelWidth && lobbyHeroCanvas.height === pixelHeight) return;
+  lobbyHeroCanvas.width = pixelWidth;
+  lobbyHeroCanvas.height = pixelHeight;
+  lobbyHeroContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+}
+
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(resizeLobbyHeroCanvas).observe(lobbyHeroCanvas);
+}
+window.addEventListener("resize", resizeLobbyHeroCanvas);
 
 socket.on("error:notice", (notice) => {
   if (!joinScreen.hidden) joinError.textContent = `${notice.code}: ${notice.message}`;
@@ -742,9 +789,6 @@ function clearJoystick(event, shouldSend = true) {
 }
 
 leftZone.addEventListener("pointerdown", startJoystick);
-heroCard.addEventListener("pointerdown", (event) => {
-  if (event.clientX < window.innerWidth / 2) startJoystick(event);
-});
 
 joystick.addEventListener("pointermove", updateJoystick);
 joystick.addEventListener("pointerup", clearJoystick);

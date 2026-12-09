@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "dev": "node server/index.js",
     "test": "node tests/combat.test.js && node tests/controller-keyboard.test.js && node tests/snapshot-buffer.test.js && node tests/multiplayer-bots.js",
-    "test:browser": "node tests/controller-keyboard.playwright.js"
+    "test:browser": "node tests/controller-keyboard.playwright.js",
+    "test:browser:lobby": "node tests/controller-lobby-layout.playwright.js"
   },
   "engines": {
     "node": ">=18"

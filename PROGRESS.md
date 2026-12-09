@@ -227,6 +227,31 @@ Status: Implemented; automated checks passed, manual device checks remain unveri
 ### Next
 Stop for approval before Milestone 4.
 
+## Controller lobby landscape layout
+
+Status: Implemented; automated browser-emulated checks passed.
+
+### Done
+- Reserved the controller's 28% left joystick zone, 44% centered lobby column, and 28% right action zone.
+- Kept the waiting card, status, and four-player roster inside the center column. Enlarged roster hero artwork to at least 40 CSS pixels tall and kept the ready status visible.
+- Resized the main hero canvas for device pixel ratio and kept the hero framed with the configured floor/ring visible. The SPECIAL label now matches other action labels, with the hero-specific special name below it.
+- Kept the lobby visible during countdown and displayed the remaining seconds after the host starts the match.
+- Extended the browser regression test for requested viewport sizes, rendered roster-figure size, hero framing, touch feedback for all four actions, joystick practice movement, countdown, and portrait rotation.
+
+### Verification
+- `npm run test:browser:lobby`: passed. Captured screenshots at 640x360, 740x360, 844x390, 932x430 landscape, and 360x640 portrait. Automated checks found no overlap or document overflow; all five heroes remained unclipped across eleven checked poses, rendered roster figures met the 40px minimum, and touch controls and the countdown worked in the lobby.
+- `npm run test:browser`: passed the controller keyboard Playwright regression.
+- `npm test`: passed combat, controller keyboard, snapshot buffer, and multiplayer bot suites on a serial rerun. The first run, parallel with browser tests, hit a timing-sensitive multiplayer assertion that expected a full-meter rejection but received the recovering-from-attack notice; the rerun passed without changing game code or tests.
+- `node --check public/js/controller.js`, `node --check tests/controller-lobby-layout.playwright.js`, and `git diff --check`: passed.
+- Screenshots are saved in the system temporary directory `shadowbound-controller-lobby`.
+
+### Manual tests still unverified
+- Physical Android/iOS device layout, real safe-area insets, touch feel, and rotation.
+- Fullscreen behavior on installed mobile browsers and older mobile GPUs.
+
+### Known Issues
+- None observed in the automated layout and interaction checks.
+
 ## Controller keyboard diagnostics and regression test
 
 Status: Implemented and automated checks passed.

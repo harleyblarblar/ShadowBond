@@ -61,7 +61,9 @@
         <span class="action-label">HEAVY</span><kbd class="keyboard-hint">K</kbd>
       </button>
       <button class="action-button special-button" data-action="special" type="button" aria-keyshortcuts="L">
-        <span class="action-label"></span><kbd class="keyboard-hint">L</kbd>
+        <span class="action-label">SPECIAL</span>
+        <small id="specialActionName" class="special-detail"></small>
+        <kbd class="keyboard-hint">L</kbd>
       </button>
     </section>
 
@@ -81,8 +83,8 @@
         <button id="readyButton" class="ready-button" type="button" aria-keyshortcuts="Enter">
           <span id="readyButtonLabel">READY</span><kbd class="keyboard-hint">ENTER</kbd>
         </button>
+        <aside id="lobbyRoster" class="lobby-roster" aria-label="Player roster"></aside>
       </section>
-      <aside id="lobbyRoster" class="lobby-roster" aria-label="Player roster"></aside>
     </div>
 
     <section id="rematchOverlay" class="rematch-overlay" hidden role="dialog" aria-label="Match result">
