@@ -43,6 +43,8 @@ const mapError = document.querySelector("#mapError");
 const mapPrevious = document.querySelector("#mapPrevious");
 const mapNext = document.querySelector("#mapNext");
 const randomMapButton = document.querySelector("#randomMap");
+const arenaDebug = document.querySelector("#arenaDebug");
+const arenaDebugEnabled = new URLSearchParams(window.location.search).get("debug") === "1";
 
 const hostSessionKey = "shadowbound-host";
 const mapChoiceKey = "shadowbound-map-id";
@@ -148,6 +150,25 @@ function stepMapChoice(direction) {
   const currentIndex = mapChoices.indexOf(selectedMapId);
   const nextIndex = (currentIndex + direction + mapChoices.length) % mapChoices.length;
   selectMap(mapChoices[nextIndex]);
+}
+
+function renderArenaDebug(snapshot = arenaRenderer.latestSnapshot) {
+  if (!arenaDebug) return;
+  arenaDebug.hidden = !arenaDebugEnabled;
+  if (!arenaDebugEnabled) return;
+  const canvas = arenaRenderer.canvas;
+  const fighters = Array.isArray(snapshot?.fighters) ? snapshot.fighters : [];
+  const activeFighters = fighters.filter(Boolean);
+  arenaDebug.textContent = [
+    "ARENA DEBUG",
+    `Heroes: ${typeof window.Heroes?.draw} · Arena: ${typeof window.Arena?.draw}`,
+    `phase: ${snapshot?.phase || latestRoomStatus?.phase || "no snapshot"} · paused: ${Boolean(snapshot?.paused)}`,
+    `fighters: ${activeFighters.length}/${fighters.length || gameConfig.room.maxPlayers}`,
+    `canvas: ${canvas.width}x${canvas.height} · hidden: ${Boolean(canvas.closest("[hidden]"))}`,
+    ...fighters.map((fighter, index) => fighter
+      ? `P${fighter.slot}: ${fighter.heroId || "no hero"} · ${fighter.state || "no state"} · x=${fighter.x} y=${fighter.y} · alive=${fighter.alive}`
+      : `P${index + 1}: no fighter`)
+  ].join("\n");
 }
 
 function loadPreferences() {
@@ -497,6 +518,7 @@ socket.on("room:status", (status) => {
   arenaRenderer.setPlayers(status.players);
   window.shadowBoundLobby.setPlayers(status.players);
   updateStartControl(status);
+  renderArenaDebug();
 
   if (status.phase !== "lobby") {
     lobbyRoom.hidden = true;
@@ -518,6 +540,7 @@ socket.on("lobby:emote", (payload) => {
 socket.on("state:snapshot", (snapshot) => {
   arenaRenderer.setSnapshot(snapshot);
   if (snapshot.mapId) arenaRenderer.setMapId(snapshot.mapId);
+  renderArenaDebug(snapshot);
   updateMatchResult(snapshot);
   if (snapshot.phase === "countdown") {
     lobbyMessage.textContent = `FIGHT BEGINS IN ${Math.ceil(snapshot.timer)}`;

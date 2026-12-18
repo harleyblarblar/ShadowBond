@@ -40,7 +40,7 @@ async function main() {
     const pageErrors = [];
     controllerPage.on("pageerror", (error) => pageErrors.push(error.message));
 
-    await hostPage.goto(baseUrl);
+    await hostPage.goto(`${baseUrl}/?debug=1`);
     await hostPage.locator("#playButton").click();
     await hostPage.locator("#createRoom").click();
     const roomCode = (await hostPage.locator("#roomCode").textContent()).trim();
@@ -80,6 +80,42 @@ async function main() {
       document.querySelector("#keyboardDebug").textContent.includes("game phase: fighting"),
       undefined,
       { timeout: 8000 }
+    );
+    await hostPage.waitForFunction(() =>
+      document.querySelector("#arenaDebug").textContent.includes("fighters: 2/4")
+    );
+    assert.match(
+      await hostPage.locator("#arenaDebug").textContent(),
+      /P1: warden · idle · x=180 y=780/
+    );
+    assert.match(
+      await hostPage.locator("#arenaDebug").textContent(),
+      /P2: warden · idle · x=430 y=600/
+    );
+    const fighterPixels = await hostPage.evaluate(() => {
+      const context = document.querySelector("#arenaCanvas").getContext("2d");
+      return window.shadowBoundArena.latestSnapshot.fighters
+        .filter(Boolean)
+        .map((fighter) => {
+          const x = Math.round(fighter.x);
+          const y = Math.round(fighter.y);
+          const image = context.getImageData(x - 70, y - 180, 140, 190);
+          let matches = 0;
+          for (let index = 0; index < image.data.length; index += 4) {
+            const red = image.data[index];
+            const green = image.data[index + 1];
+            const blue = image.data[index + 2];
+            const isPlayerColor = fighter.slot === 1
+              ? red < 130 && green > 70 && blue > 130
+              : red > 150 && green < 180 && blue < 200;
+            if (isPlayerColor) matches += 1;
+          }
+          return { slot: fighter.slot, matches };
+        });
+    });
+    assert.ok(
+      fighterPixels.every((fighter) => fighter.matches > 0),
+      `Expected colored fighter pixels on canvas, got ${JSON.stringify(fighterPixels)}`
     );
     assert.match(
       await controllerPage.locator("#keyboardDebug").textContent(),

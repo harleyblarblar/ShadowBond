@@ -19,12 +19,12 @@
   const ease = (k) => { k = cl(k); return k * k * (3 - 2 * k); };
 
   // Angles are radians from "straight down"; positive swings toward the facing direction.
-  function pose(state, t, p, id) {
-    const P = { fa: [0.5, 1.3], ba: [0.2, 1.1], fl: [0.18, -0.25], bl: [-0.22, -0.2], lean: 0, tilt: 0, bob: Math.sin(t * 2.6) * 1.5, free: false, rot: 0, wr: 0, aura: 0, shield: false };
+  function pose(state, t, p, id, ph) {
+    const P = { fa: [0.5 + Math.sin(t * 2.6 + 0.5) * 0.05, 1.3], ba: [0.2 - Math.sin(t * 2.6) * 0.05, 1.1], fl: [0.18, -0.25], bl: [-0.22, -0.2], lean: Math.sin(t * 1.3) * 1.5, tilt: 0, bob: Math.sin(t * 2.6) * 1.5, free: false, rot: 0, wr: 0, aura: 0, shield: false };
     if (state === 'walk') {
-      const w = Math.sin(t * 10);
+      const ph0 = ph === undefined ? t * 10 : ph, w = Math.sin(ph0);
       P.fl = [0.75 * w, -0.3 - 0.5 * Math.max(0, -w)]; P.bl = [-0.75 * w, -0.3 - 0.5 * Math.max(0, w)];
-      P.fa = [0.5 - 0.4 * w, 1.3]; P.ba = [0.2 + 0.4 * w, 1.1]; P.lean = 6; P.bob = -Math.abs(w) * 3;
+      P.fa = [0.5 - 0.4 * w, 1.3]; P.ba = [0.2 + 0.4 * w, 1.1]; P.lean = 6 + 1.5 * Math.cos(2 * ph0); P.bob = -(1 - Math.cos(2 * ph0)) * 2.2; P.tilt = 0.05 * w;
     } else if (state === 'jump') {
       P.free = true; P.fl = [0.9, -1.3]; P.bl = [0.1, -1.1]; P.fa = [2.4, 0.5]; P.ba = [2.0, 0.6]; P.bob = 0;
     } else if (state === 'crouch') {
@@ -50,6 +50,7 @@
     } else if (state === 'defeat') {
       P.rot = ease(p) * 1.4; P.fa = [0.3, 0.5]; P.ba = [-0.2, 0.5]; P.fl = [0.3, -0.3]; P.bl = [-0.1, -0.2]; P.bob = 0; P.tilt = -0.2;
     }
+    P.freeK = P.free ? 1 : 0;
     tweak(P, id, state, p);
     return P;
   }
@@ -74,14 +75,36 @@
     else if (id === 'grim') { P.fa = [2.0, 0.2]; P.ba = [1.8, 0.3]; P.wr = Math.max(0, p - 0.15) * 22; P.lean = 8; }
   }
 
-  // Smooth transitions: pass the same `anim` object ({}) for each fighter every frame and poses blend instead of snapping.
-  const NUM = ['lean', 'tilt', 'bob', 'rot', 'wr', 'aura', 'sink'], ARR = ['fa', 'ba', 'fl', 'bl'];
-  function blend(an, T, st, t) {
-    if (an.st !== st) { an.from = an.cur || T; an.t0 = t; an.st = st; }
-    const D = /^(light|heavy|special|hit)$/.test(st) ? 0.07 : 0.16, k = ease((t - an.t0) / D), F = an.from, R = Object.assign({}, T);
-    ARR.forEach((a) => { R[a] = T[a].map((v, i) => lerp(F[a][i], v, k)); });
-    NUM.forEach((n) => { R[n] = lerp(F[n] || 0, T[n] || 0, k); });
-    an.cur = R; return R;
+  // Smooth motion: give each fighter its own persistent `anim` object ({}) and pass it every frame.
+  // Joint angles follow the target pose through damped springs (soft starts, slight follow-through, no snapping).
+  // Optional per-frame hints: o.speed = signed forward speed in units/s (walk cadence, cloak drag).
+  const NUM = ['lean', 'tilt', 'bob', 'rot', 'wr', 'aura', 'sink', 'freeK'], ARR = ['fa', 'ba', 'fl', 'bl'];
+  const TIP = { sword: 92, dagger: 32, staff: 80, spear: 128, scythe: 100 };
+  function tick(an, t, st) {
+    const dt = an.t === undefined ? 0 : Math.min(Math.max(t - an.t, 0), 0.05); an.t = t;
+    if (an.pst === 'jump' && st !== 'jump') an.land = 1;
+    an.pst = st; an.land = (an.land || 0) * Math.exp(-dt * 12); return dt;
+  }
+  function spr(an, key, target, w, z, dt) {
+    const c = an.c || (an.c = {}), v = an.v || (an.v = {});
+    if (c[key] === undefined) { c[key] = target; v[key] = 0; return target; }
+    let x = c[key], q = v[key]; const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+    for (let i = 0; i < n; i++) { q += (w * w * (target - x) - 2 * z * w * q) * h; x += q * h; }
+    c[key] = x; v[key] = q; return x;
+  }
+  function smooth(an, T, st, dt) {
+    const fast = /^(light|heavy|special|hit)$/.test(st), w = fast ? 34 : 17, z = fast ? 0.85 : 0.7, R = Object.assign({}, T);
+    ARR.forEach((a) => { R[a] = T[a].map((val, i) => spr(an, a + i, val, w, z, dt)); });
+    NUM.forEach((n) => { R[n] = spr(an, n, T[n] || 0, w, z, dt); });
+    return R;
+  }
+  function trail(c, an, d, fa, P, t, st) {
+    const tr = an.tr || (an.tr = []), w = fa[4] + d.off + P.wr, L = TIP[d.weapon] || 80;
+    if (/^(light|heavy|special)$/.test(st)) tr.push([fa[2] + Math.sin(w) * L, fa[3] + Math.cos(w) * L, t]);
+    while (tr.length && t - tr[0][2] > 0.14) tr.shift();
+    c.save(); c.strokeStyle = d.accent; c.lineCap = 'round';
+    for (let i = 1; i < tr.length; i++) { const a = Math.max(0, 1 - (t - tr[i][2]) / 0.14); c.globalAlpha = a * 0.6; c.lineWidth = 2 + 8 * a; c.beginPath(); c.moveTo(tr[i - 1][0], tr[i - 1][1]); c.lineTo(tr[i][0], tr[i][1]); c.stroke(); }
+    c.restore();
   }
 
   const lim = (x, y, a1, a2, l1, l2) => {
@@ -167,16 +190,21 @@
 
   function draw(c, id, o) {
     const d = H[id] || H.warden, st = o.state || 'idle', t = o.t || 0, p = o.p || 0;
-    const P = o.anim ? blend(o.anim, pose(st, t, p, id), st, t) : pose(st, t, p, id), sway = Math.sin(t * 3) * 4;
+    const an = o.anim, dt = an ? tick(an, t, st) : 0, face = o.facing < 0 ? -1 : 1;
+    let ph; if (an) { an.ph = (an.ph || 0) + dt * 10 * (st === 'walk' ? Math.min(Math.max(Math.abs(o.speed === undefined ? 320 : o.speed) / 320, 0.35), 1.4) : 0); ph = an.ph; }
+    const P = an ? smooth(an, pose(st, t, p, id, ph), st, dt) : pose(st, t, p, id), spd = o.speed || 0;
+    const sway = Math.sin(t * 3) * 4 - Math.max(-14, Math.min(14, spd * 0.03)) - (an && an.v ? (an.v.lean || 0) * 0.2 : 0);
     if (id === 'grim' && st === 'defeat' && !o.ghost) draw(c, id, { x: o.x + Math.sin(t * 3) * 8, y: o.y - p * 170, facing: o.facing, state: 'idle', t, p: 0, ghost: true, alpha: 0.35 * (1 - p), fx: false });
     c.save(); if (o.alpha !== undefined) c.globalAlpha = o.alpha;
-    c.translate(o.x, o.y); c.scale(o.facing < 0 ? -1 : 1, 1);
+    const fs = an ? spr(an, 'face', face, 30, 1, dt) : face, sq = an ? 1 - 0.1 * (an.land || 0) : 1;
+    c.translate(o.x, o.y); c.scale(fs, 1);
     if (o.ring) { c.strokeStyle = o.ring; c.lineWidth = 3; c.beginPath(); c.ellipse(0, 0, 46, 9, 0, 0, 6.2832); c.stroke(); }
+    c.scale(1 + (1 - sq) * 0.6, sq);
     c.save(); if (P.sink) c.translate(0, P.sink);
     if (P.rot) c.rotate(-P.rot);
     if (P.alpha !== undefined) c.globalAlpha = (o.alpha === undefined ? 1 : o.alpha) * Math.max(0, P.alpha);
     const ext = (a) => T1 * Math.cos(a[0]) + T2 * Math.cos(a[0] + a[1]);
-    const hy = (P.free ? -112 : -Math.max(ext(P.fl), ext(P.bl))) + P.bob, hx = P.lean * 0.4;
+    const hy = lerp(-Math.max(ext(P.fl), ext(P.bl)), -112, P.freeK === undefined ? (P.free ? 1 : 0) : P.freeK) + P.bob, hx = P.lean * 0.4;
     const sx = hx + P.lean, sy = hy - TORSO, headX = sx + 3 + P.tilt * 8, headY = sy - HR - 6;
     const bl = lim(hx, hy, P.bl[0], P.bl[1], T1, T2), fl = lim(hx, hy, P.fl[0], P.fl[1], T1, T2);
     const ba = lim(sx, sy, P.ba[0], P.ba[1], A1, A2), fa = lim(sx, sy, P.fa[0], P.fa[1], A1, A2);
@@ -194,6 +222,7 @@
     head(c, d, headX, headY, t, sway);
     seg(c, hx, hy, fl[0], fl[1], fl[2], fl[3], 16, d.body); dot(c, fl[2], fl[3], 8, OUT);
     seg(c, sx, sy, fa[0], fa[1], fa[2], fa[3], 12, d.body);
+    if (an) trail(c, an, d, fa, P, t, st);
     weapon(c, d, d.weapon, fa[2], fa[3], fa[4] + d.off + P.wr, t);
     dot(c, fa[2], fa[3], 5, d.skin);
     if (P.shield) {

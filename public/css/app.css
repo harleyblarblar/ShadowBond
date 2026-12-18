@@ -1438,7 +1438,18 @@ button { cursor: pointer; }
   .arena-hud { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.keyboard-debug {
+@media (prefers-reduced-motion: reduce) {
+  .fighter-hud.is-special-ready .fighter-special-track {
+    animation: none;
+    box-shadow: 0 0 12px rgba(245, 179, 53, 0.65);
+  }
+  .fighter-special-segment > span,
+  .fighter-health-fill,
+  .fighter-health-ghost { transition: none; }
+}
+
+.keyboard-debug,
+.arena-debug {
   position: fixed;
   z-index: 1000;
   inset-inline-start: max(8px, env(safe-area-inset-left));
@@ -1457,13 +1468,5 @@ button { cursor: pointer; }
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-.keyboard-debug[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .fighter-hud.is-special-ready .fighter-special-track {
-    animation: none;
-    box-shadow: 0 0 12px rgba(245, 179, 53, 0.65);
-  }
-  .fighter-special-segment > span,
-  .fighter-health-fill,
-  .fighter-health-ghost { transition: none; }
-}
+.keyboard-debug[hidden],
+.arena-debug[hidden] { display: none; }
